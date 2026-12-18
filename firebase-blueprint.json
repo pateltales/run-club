@@ -1,0 +1,151 @@
+{
+  "entities": {
+    "Profile": {
+      "title": "Runner Profile",
+      "description": "A crew member's public or private profile, preferences, and precomputed summary metrics for the Crew leaderboard.",
+      "type": "object",
+      "properties": {
+        "handle": { "type": "string", "maxLength": 30, "pattern": "^[a-z0-9][a-z0-9_-]{1,29}$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "basedIn": { "type": "string", "maxLength": 80 },
+        "runningSince": { "type": ["integer", "null"] },
+        "stravaProfileUrl": { "type": "string", "maxLength": 200 },
+        "timezone": { "type": "string", "maxLength": 64 },
+        "units": { "type": "string", "enum": ["imperial", "metric"] },
+        "sports": { "type": "array", "maxItems": 7 },
+        "showHeartRate": { "type": "boolean" },
+        "maxHr": { "type": "integer", "minimum": 120, "maximum": 230 },
+        "onlyPublicActivities": { "type": "boolean" },
+        "isPublic": { "type": "boolean" },
+        "stravaConnected": { "type": "boolean" },
+        "stravaAthleteId": { "type": ["integer", "null"] },
+        "heroPhotoUrl": { "type": "string", "maxLength": 220000 },
+        "weeklyMiles": { "type": "number", "minimum": 0 },
+        "weeklyRuns": { "type": "integer", "minimum": 0 },
+        "ytdMiles": { "type": "number", "minimum": 0 },
+        "totalActivities": { "type": "integer", "minimum": 0 },
+        "latestActivityName": { "type": "string", "maxLength": 140 },
+        "latestActivityDate": { "type": "string", "maxLength": 20 },
+        "latestActivityMiles": { "type": "number", "minimum": 0 },
+        "lastSyncedAt": { "type": ["string", "null"], "maxLength": 40 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["handle", "ownerId", "name", "units", "isPublic", "showHeartRate", "onlyPublicActivities", "createdAt", "updatedAt"]
+    },
+    "Race": {
+      "title": "Race",
+      "description": "An upcoming or past race countdown bib belonging to a runner.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "handle": { "type": "string", "maxLength": 30, "pattern": "^[a-z0-9][a-z0-9_-]{1,29}$" },
+        "runnerName": { "type": "string", "maxLength": 80 },
+        "isPublic": { "type": "boolean" },
+        "name": { "type": "string", "maxLength": 100 },
+        "shortName": { "type": "string", "maxLength": 24 },
+        "event": { "type": "string", "maxLength": 60 },
+        "type": { "type": "string", "maxLength": 40 },
+        "date": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "startTime": { "type": "string", "maxLength": 10 },
+        "location": { "type": "string", "maxLength": 80 },
+        "distance": { "type": "string", "maxLength": 30 },
+        "elevation": { "type": "string", "maxLength": 30 },
+        "elevationLabel": { "type": "string", "maxLength": 40 },
+        "courseNote": { "type": "string", "maxLength": 220 },
+        "website": { "type": "string", "maxLength": 240 },
+        "color": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "handle", "runnerName", "isPublic", "name", "date", "createdAt", "updatedAt"]
+    },
+    "Photo": {
+      "title": "Runner Photo",
+      "description": "A client-compressed WebP photo for a runner's gallery or hero image.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "handle": { "type": "string", "maxLength": 30, "pattern": "^[a-z0-9][a-z0-9_-]{1,29}$" },
+        "isPublic": { "type": "boolean" },
+        "dataUrl": { "type": "string", "maxLength": 260000 },
+        "caption": { "type": "string", "maxLength": 160 },
+        "sport": { "type": "string", "maxLength": 20 },
+        "isHero": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "handle", "isPublic", "dataUrl", "isHero", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "Compiled Activity Log",
+      "description": "Server-managed single-document activity log and PRs for a runner (1 read per profile load).",
+      "type": "object",
+      "properties": {
+        "handle": { "type": "string", "maxLength": 30 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "isPublic": { "type": "boolean" },
+        "athlete": { "type": "object" },
+        "activities": { "type": "array" },
+        "prs": { "type": "object" },
+        "syncedAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["handle", "ownerId", "isPublic", "activities", "prs", "updatedAt"]
+    },
+    "ApprovedMember": {
+      "title": "Approved Crew Member",
+      "description": "Server-managed membership record binding a user to their single approved handle after optional invite code verification.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "handle": { "type": "string", "maxLength": 30, "pattern": "^[a-z0-9][a-z0-9_-]{1,29}$" },
+        "approvedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["uid", "handle", "approvedAt"]
+    },
+    "StravaToken": {
+      "title": "Strava OAuth Credentials",
+      "description": "Server-only Strava OAuth tokens and sync cursors (never client-accessible).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "handle": { "type": "string", "maxLength": 30 },
+        "athleteId": { "type": "integer" },
+        "accessToken": { "type": "string" },
+        "refreshToken": { "type": "string" },
+        "expiresAt": { "type": "integer" },
+        "lastActivityEpoch": { "type": "integer" },
+        "checkedBestEffortIds": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["uid", "handle", "athleteId", "accessToken", "refreshToken", "expiresAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/profiles/{handle}": {
+      "schema": "Profile",
+      "description": "Runner profiles keyed by URL handle"
+    },
+    "/races/{raceId}": {
+      "schema": "Race",
+      "description": "Runner race countdowns across the crew"
+    },
+    "/photos/{photoId}": {
+      "schema": "Photo",
+      "description": "Compressed runner gallery photos"
+    },
+    "/activityLogs/{handle}": {
+      "schema": "ActivityLog",
+      "description": "Server-compiled per-runner activity log and personal bests"
+    },
+    "/approvedMembers/{uid}": {
+      "schema": "ApprovedMember",
+      "description": "Server-approved users permitted to create a runner profile"
+    },
+    "/stravaTokens/{uid}": {
+      "schema": "StravaToken",
+      "description": "Server-only Strava OAuth tokens and incremental sync state"
+    }
+  }
+}

@@ -1,0 +1,258 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection profiles (ID: handle ^[a-z0-9][a-z0-9_-]{1,29}$) ->
+//   fields: handle (string, immutable, <=30), ownerId (string, immutable, <=128), name (string, <=80),
+//   basedIn (string, <=80), runningSince (int|null, 1950..2030), stravaProfileUrl (string, <=200),
+//   timezone (string, <=64), units ('imperial'|'metric'), sports (unique list of allowed sport keys, <=7),
+//   showHeartRate (bool), maxHr (int, 120..230), onlyPublicActivities (bool), isPublic (bool),
+//   heroPhotoUrl (string, data:image/(webp|jpeg|png);base64,... <=260000 or ''),
+//   server-managed stats/connection fields (immutable from client, safe defaults on create):
+//   stravaConnected (bool), stravaAthleteId (int|null), weeklyMiles (number), weeklyRuns (int),
+//   ytdMiles (number), totalActivities (int), latestActivityName (string, <=140),
+//   latestActivityDate (string, <=20), latestActivityMiles (number), lastSyncedAt (string|null, <=40),
+//   createdAt (string, immutable, <=40), updatedAt (string, <=40).
+// - Collection races (ID: auto) ->
+//   fields: ownerId (immutable), handle (immutable, verified parent profile owner on create & update),
+//   runnerName (string, <=80), isPublic (bool), name (string, <=100), shortName (string, <=24),
+//   event (string, <=60), type (string, <=40), date (YYYY-MM-DD), startTime (HH:MM or ''),
+//   location (string, <=80), distance (string, <=30), elevation (string, <=30),
+//   elevationLabel (string, <=40), courseNote (string, <=220), website (url or ''),
+//   color (#RRGGBB or ''), createdAt (immutable, <=40), updatedAt (<=40).
+// - Collection photos (ID: auto) ->
+//   fields: ownerId (immutable), handle (immutable, verified parent profile owner on create & update),
+//   isPublic (bool), dataUrl (immutable, data:image/(webp|jpeg|png);base64,... <=260000),
+//   caption (string, <=160), sport (string, <=20), isHero (bool), createdAt (immutable, <=40).
+// - Collection activityLogs (ID: handle) -> server-managed compiled log (get public/owner/nonexistent; no client list/write).
+// - Collection approvedMembers (ID: uid) -> server-managed single-handle invite approval (owner get only; no client list/write).
+// - Collection stravaTokens (ID: uid) -> server-only OAuth tokens (deny all client access).
+//
+// Access Matrix:
+// - profiles/{handle}: get if nonexistent, public, or owner; list if public or owner; create if authenticated + approvedMembers/{uid}.handle == handle + valid initial state; update if owner (immutable handle/ownerId/createdAt/server-managed fields); delete denied (server Admin SDK only).
+// - races/{raceId}: get/list if public or owner; create if owner of parent profiles/{handle}; update if owner AND still owns parent profiles/{handle}; delete if owner.
+// - photos/{photoId}: get/list if public or owner; create if owner of parent profiles/{handle}; update if owner AND still owns parent profiles/{handle}; delete if owner.
+// - activityLogs/{handle}: get if nonexistent, public, or owner; list/write denied (server Admin SDK only).
+// - approvedMembers/{uid}: get if owner; list/write denied (server Admin SDK only).
+// - stravaTokens/{uid}: all client access denied (server Admin SDK only).
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidHandle(h) {
+      return h is string && h.size() >= 2 && h.size() <= 30 && h.matches('^[a-z0-9][a-z0-9_-]{1,29}$');
+    }
+
+    function isValidUrl(url) {
+      return url is string && url.size() <= 240 && (url.matches('^https://.*') || url.matches('^http://.*'));
+    }
+
+    function isValidImageDataUrl(val) {
+      return val is string && val.size() <= 260000
+        && (val.matches('^data:image/webp;base64,.*')
+          || val.matches('^data:image/jpeg;base64,.*')
+          || val.matches('^data:image/png;base64,.*'));
+    }
+
+    function isValidIsoString(s) {
+      return s is string && s.size() >= 10 && s.size() <= 40;
+    }
+
+    function ownsProfileHandle(handle) {
+      return isAuthenticated()
+        && isValidHandle(handle)
+        && exists(/databases/$(database)/documents/profiles/$(handle))
+        && get(/databases/$(database)/documents/profiles/$(handle)).data.ownerId == request.auth.uid;
+    }
+
+    function isApprovedForHandle(handle) {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/approvedMembers/$(request.auth.uid))
+        && get(/databases/$(database)/documents/approvedMembers/$(request.auth.uid)).data.get('handle', '') == handle;
+    }
+
+    function isValidProfile(data) {
+      let allowed = [
+        'handle', 'ownerId', 'name', 'basedIn', 'runningSince', 'stravaProfileUrl',
+        'timezone', 'units', 'sports', 'showHeartRate', 'maxHr', 'onlyPublicActivities',
+        'isPublic', 'stravaConnected', 'stravaAthleteId', 'heroPhotoUrl',
+        'weeklyMiles', 'weeklyRuns', 'ytdMiles', 'totalActivities',
+        'latestActivityName', 'latestActivityDate', 'latestActivityMiles',
+        'lastSyncedAt', 'createdAt', 'updatedAt'
+      ];
+      let validSports = ['run', 'ride', 'swim', 'walk', 'snow', 'water', 'workout'];
+      return hasRequiredFields(data, allowed)
+        && hasOnlyAllowedFields(data, allowed)
+        && isValidHandle(data.handle)
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.basedIn is string && data.basedIn.size() <= 80
+        && (data.runningSince == null || (data.runningSince is int && data.runningSince >= 1950 && data.runningSince <= 2030))
+        && (data.stravaProfileUrl == '' || (isValidUrl(data.stravaProfileUrl) && data.stravaProfileUrl.size() <= 200))
+        && data.timezone is string && data.timezone.size() >= 1 && data.timezone.size() <= 64
+        && (data.units == 'imperial' || data.units == 'metric')
+        && data.sports is list && data.sports.size() <= 7 && data.sports.hasOnly(validSports) && data.sports.toSet().size() == data.sports.size()
+        && data.showHeartRate is bool
+        && data.maxHr is int && data.maxHr >= 120 && data.maxHr <= 230
+        && data.onlyPublicActivities is bool
+        && data.isPublic is bool
+        && data.stravaConnected is bool
+        && (data.stravaAthleteId == null || data.stravaAthleteId is int)
+        && (data.heroPhotoUrl == '' || isValidImageDataUrl(data.heroPhotoUrl))
+        && data.weeklyMiles is number && data.weeklyMiles >= 0
+        && data.weeklyRuns is int && data.weeklyRuns >= 0
+        && data.ytdMiles is number && data.ytdMiles >= 0
+        && data.totalActivities is int && data.totalActivities >= 0
+        && data.latestActivityName is string && data.latestActivityName.size() <= 140
+        && data.latestActivityDate is string && data.latestActivityDate.size() <= 20
+        && data.latestActivityMiles is number && data.latestActivityMiles >= 0
+        && (data.lastSyncedAt == null || isValidIsoString(data.lastSyncedAt))
+        && isValidIsoString(data.createdAt)
+        && isValidIsoString(data.updatedAt);
+    }
+
+    function hasSafeInitialProfileStats(data) {
+      return data.stravaConnected == false
+        && data.stravaAthleteId == null
+        && data.weeklyMiles == 0
+        && data.weeklyRuns == 0
+        && data.ytdMiles == 0
+        && data.totalActivities == 0
+        && data.latestActivityName == ''
+        && data.latestActivityDate == ''
+        && data.latestActivityMiles == 0
+        && data.lastSyncedAt == null;
+    }
+
+    function isValidRace(data) {
+      let allowed = [
+        'ownerId', 'handle', 'runnerName', 'isPublic', 'name', 'shortName',
+        'event', 'type', 'date', 'startTime', 'location', 'distance',
+        'elevation', 'elevationLabel', 'courseNote', 'website', 'color',
+        'createdAt', 'updatedAt'
+      ];
+      return hasRequiredFields(data, allowed)
+        && hasOnlyAllowedFields(data, allowed)
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && isValidHandle(data.handle)
+        && data.runnerName is string && data.runnerName.size() >= 1 && data.runnerName.size() <= 80
+        && data.isPublic is bool
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.shortName is string && data.shortName.size() <= 24
+        && data.event is string && data.event.size() <= 60
+        && data.type is string && data.type.size() <= 40
+        && data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && (data.startTime == '' || (data.startTime is string && data.startTime.matches('^[0-9]{2}:[0-9]{2}$')))
+        && data.location is string && data.location.size() <= 80
+        && data.distance is string && data.distance.size() <= 30
+        && data.elevation is string && data.elevation.size() <= 30
+        && data.elevationLabel is string && data.elevationLabel.size() <= 40
+        && data.courseNote is string && data.courseNote.size() <= 220
+        && (data.website == '' || isValidUrl(data.website))
+        && (data.color == '' || (data.color is string && data.color.matches('^#[0-9A-Fa-f]{6}$')))
+        && isValidIsoString(data.createdAt)
+        && isValidIsoString(data.updatedAt);
+    }
+
+    function isValidPhoto(data) {
+      let allowed = [
+        'ownerId', 'handle', 'isPublic', 'dataUrl', 'caption', 'sport', 'isHero', 'createdAt'
+      ];
+      return hasRequiredFields(data, allowed)
+        && hasOnlyAllowedFields(data, allowed)
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && isValidHandle(data.handle)
+        && data.isPublic is bool
+        && isValidImageDataUrl(data.dataUrl)
+        && data.caption is string && data.caption.size() <= 160
+        && (data.sport == '' || data.sport in ['run', 'ride', 'swim', 'walk', 'snow', 'water', 'workout'])
+        && data.isHero is bool
+        && isValidIsoString(data.createdAt);
+    }
+
+    match /profiles/{handle} {
+      allow get: if resource == null || resource.data.isPublic == true || isOwner(resource.data.ownerId);
+      allow list: if resource.data.isPublic == true || isOwner(resource.data.ownerId);
+      allow create: if isAuthenticated()
+        && isValidHandle(handle)
+        && isApprovedForHandle(handle)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.handle == handle
+        && isValidProfile(request.resource.data)
+        && hasSafeInitialProfileStats(request.resource.data);
+      allow update: if isOwner(resource.data.ownerId)
+        && isValidProfile(request.resource.data)
+        && areImmutableFieldsUnchanged([
+          'handle', 'ownerId', 'createdAt',
+          'stravaConnected', 'stravaAthleteId',
+          'weeklyMiles', 'weeklyRuns', 'ytdMiles', 'totalActivities',
+          'latestActivityName', 'latestActivityDate', 'latestActivityMiles',
+          'lastSyncedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /races/{raceId} {
+      allow get, list: if resource.data.isPublic == true || isOwner(resource.data.ownerId);
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && ownsProfileHandle(request.resource.data.handle)
+        && isValidRace(request.resource.data);
+      allow update: if isOwner(resource.data.ownerId)
+        && ownsProfileHandle(resource.data.handle)
+        && isValidRace(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'handle', 'createdAt']);
+      allow delete: if isOwner(resource.data.ownerId);
+    }
+
+    match /photos/{photoId} {
+      allow get, list: if resource.data.isPublic == true || isOwner(resource.data.ownerId);
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && ownsProfileHandle(request.resource.data.handle)
+        && isValidPhoto(request.resource.data);
+      allow update: if isOwner(resource.data.ownerId)
+        && ownsProfileHandle(resource.data.handle)
+        && isValidPhoto(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'handle', 'dataUrl', 'createdAt']);
+      allow delete: if isOwner(resource.data.ownerId);
+    }
+
+    match /activityLogs/{handle} {
+      allow get: if resource == null || resource.data.isPublic == true || isOwner(resource.data.ownerId);
+      allow list, write: if false;
+    }
+
+    match /approvedMembers/{uid} {
+      allow get: if isOwner(uid);
+      allow list, write: if false;
+    }
+
+    match /stravaTokens/{uid} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

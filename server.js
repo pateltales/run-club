@@ -1,0 +1,382 @@
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import express from 'express';
+import { initializeApp as initAdmin, getApps } from 'firebase-admin/app';
+import { getAuth as getAdminAuth } from 'firebase-admin/auth';
+import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
+import {
+  computeProfileSummary,
+  exchangeStravaCode,
+  generateDemoActivities,
+  getStravaEnv,
+  isStravaConfigured,
+  parseStravaCsv,
+  signOAuthState,
+  syncAthleteFromStrava,
+  syncSingleStravaActivity,
+  verifyOAuthState,
+} from './lib/strava.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const firebaseConfig = JSON.parse(
+  fs.readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf8')
+);
+
+const adminApp = getApps().length
+  ? getApps()[0]
+  : initAdmin({ projectId: firebaseConfig.projectId });
+const adminAuth = getAdminAuth(adminApp);
+const db = getAdminFirestore(adminApp, firebaseConfig.firestoreDatabaseId);
+
+const CLUB_NAME = (process.env.CLUB_NAME || 'Run Club').trim();
+const CLUB_INVITE_CODE = (process.env.CLUB_INVITE_CODE || '').trim();
+const HANDLE_RE = /^[a-z0-9][a-z0-9_-]{1,29}$/;
+
+const app = express();
+app.set('trust proxy', true);
+app.use(express.json({ limit: '4mb' }));
+
+function getBaseUrl(req) {
+  if (process.env.APP_URL) return process.env.APP_URL.replace(/\/+$/, '');
+  const proto = req.get('x-forwarded-proto') || req.protocol || 'http';
+  const host = req.get('x-forwarded-host') || req.get('host');
+  return `${proto}://${host}`;
+}
+
+async function requireAuth(req, res, next) {
+  const header = req.get('authorization') || '';
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  if (!match) return res.status(401).json({ error: 'Authentication required' });
+  try {
+    req.user = await adminAuth.verifyIdToken(match[1]);
+    return next();
+  } catch {
+    return res.status(401).json({ error: 'Invalid or expired authentication token' });
+  }
+}
+
+async function assertProfileOwner(handle, uid) {
+  if (!HANDLE_RE.test(handle || '')) {
+    const e = new Error('Invalid handle');
+    e.status = 400;
+    throw e;
+  }
+  const snap = await db.collection('profiles').doc(handle).get();
+  if (!snap.exists) {
+    const e = new Error('Profile not found');
+    e.status = 404;
+    throw e;
+  }
+  const profile = snap.data();
+  if (profile.ownerId !== uid) {
+    const e = new Error('Forbidden');
+    e.status = 403;
+    throw e;
+  }
+  return profile;
+}
+
+// ─── Health & Public Config ──────────────────────────────────
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true });
+});
+
+app.get('/api/config', (_req, res) => {
+  res.json({
+    clubName: CLUB_NAME,
+    inviteRequired: Boolean(CLUB_INVITE_CODE),
+    stravaConfigured: isStravaConfigured(),
+  });
+});
+
+// ─── Invite Verification & Member Approval ───────────────────
+app.post('/api/onboarding/verify-invite', requireAuth, async (req, res) => {
+  try {
+    if (CLUB_INVITE_CODE) {
+      const provided = String(req.body?.code || '').trim();
+      const a = Buffer.from(provided);
+      const b = Buffer.from(CLUB_INVITE_CODE);
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        return res.status(403).json({ error: 'Invalid invite code. Ask your crew admin for the code.' });
+      }
+    }
+    const handle = String(req.body?.handle || '').trim().toLowerCase();
+    if (!HANDLE_RE.test(handle)) {
+      return res.status(400).json({ error: 'Handle must be 2-30 characters using lowercase letters, numbers, hyphens, or underscores.' });
+    }
+
+    // Ensure this user doesn't already own another profile
+    const existingOwned = await db.collection('profiles').where('ownerId', '==', req.user.uid).limit(1).get();
+    if (!existingOwned.empty && existingOwned.docs[0].id !== handle) {
+      return res.status(409).json({
+        error: `You already have a runner page at /@${existingOwned.docs[0].id}.`,
+      });
+    }
+
+    // Ensure requested handle is not owned by someone else
+    const targetSnap = await db.collection('profiles').doc(handle).get();
+    if (targetSnap.exists && targetSnap.data().ownerId !== req.user.uid) {
+      return res.status(409).json({ error: `Handle @${handle} is already taken. Try another one.` });
+    }
+
+    const nowIso = new Date().toISOString();
+    await db.collection('approvedMembers').doc(req.user.uid).set(
+      { uid: req.user.uid, handle, approvedAt: nowIso },
+      { merge: true }
+    );
+    return res.json({ approved: true, handle });
+  } catch (err) {
+    console.error('verify-invite error:', err);
+    return res.status(500).json({ error: 'Could not verify membership right now.' });
+  }
+});
+
+// ─── Sync profile visibility to server-owned activityLogs ────
+app.post('/api/profile/sync-visibility', requireAuth, async (req, res) => {
+  try {
+    const { handle, isPublic } = req.body || {};
+    await assertProfileOwner(handle, req.user.uid);
+    const logRef = db.collection('activityLogs').doc(handle);
+    const snap = await logRef.get();
+    if (snap.exists) {
+      await logRef.set(
+        { isPublic: Boolean(isPublic), updatedAt: new Date().toISOString() },
+        { merge: true }
+      );
+    }
+    return res.json({ ok: true });
+  } catch (err) {
+    return res.status(err.status || 500).json({ error: err.message || 'Failed to update visibility' });
+  }
+});
+
+// ─── Strava OAuth Flow ───────────────────────────────────────
+app.get('/api/strava/auth-url', requireAuth, async (req, res) => {
+  try {
+    if (!isStravaConfigured()) {
+      return res.status(503).json({
+        error: 'Strava OAuth is not configured on this server yet. Add STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET, or import a Strava CSV / load demo runs.',
+      });
+    }
+    const handle = String(req.query.handle || '').trim().toLowerCase();
+    await assertProfileOwner(handle, req.user.uid);
+
+    const { clientId } = getStravaEnv();
+    const redirectUri = `${getBaseUrl(req)}/api/strava/callback`;
+    const state = signOAuthState({
+      uid: req.user.uid,
+      handle,
+      exp: Date.now() + 15 * 60 * 1000,
+    });
+    const url =
+      `https://www.strava.com/oauth/authorize?client_id=${encodeURIComponent(clientId)}` +
+      `&response_type=code&redirect_uri=${encodeURIComponent(redirectUri)}` +
+      `&approval_prompt=auto&scope=read,activity:read&state=${encodeURIComponent(state)}`;
+    return res.json({ url, redirectUri });
+  } catch (err) {
+    return res.status(err.status || 500).json({ error: err.message || 'Could not start Strava connection' });
+  }
+});
+
+app.get('/api/strava/callback', async (req, res) => {
+  const state = verifyOAuthState(String(req.query.state || ''));
+  if (!state) {
+    return res.redirect('/?strava_error=invalid_state');
+  }
+  const { uid, handle } = state;
+  if (req.query.error) {
+    return res.redirect(`/@${encodeURIComponent(handle)}?strava_error=denied`);
+  }
+  const code = String(req.query.code || '');
+  const scope = String(req.query.scope || '');
+  if (!code || !scope.includes('activity:read')) {
+    return res.redirect(`/@${encodeURIComponent(handle)}?strava_error=missing_scope`);
+  }
+
+  try {
+    const profile = await assertProfileOwner(handle, uid);
+    const tok = await exchangeStravaCode(code);
+    const athleteId = Number(tok.athlete?.id) || 0;
+    const nowIso = new Date().toISOString();
+
+    const tokenDoc = {
+      uid,
+      handle,
+      athleteId,
+      accessToken: tok.access_token,
+      refreshToken: tok.refresh_token,
+      expiresAt: Number(tok.expires_at) || Math.floor(Date.now() / 1000) + 21600,
+      lastActivityEpoch: 0,
+      checkedBestEffortIds: [],
+      updatedAt: nowIso,
+    };
+    await db.collection('stravaTokens').doc(uid).set(tokenDoc, { merge: true });
+
+    await syncAthleteFromStrava(db, uid, profile, tokenDoc, { full: true, maxPrChecks: 10 });
+    return res.redirect(`/@${encodeURIComponent(handle)}?strava=connected`);
+  } catch (err) {
+    console.error('strava callback error:', err);
+    return res.redirect(`/@${encodeURIComponent(handle)}?strava_error=exchange_failed`);
+  }
+});
+
+app.post('/api/strava/sync', requireAuth, async (req, res) => {
+  try {
+    const handle = String(req.body?.handle || '').trim().toLowerCase();
+    const full = Boolean(req.body?.full);
+    const profile = await assertProfileOwner(handle, req.user.uid);
+    const tokSnap = await db.collection('stravaTokens').doc(req.user.uid).get();
+    if (!tokSnap.exists) {
+      return res.status(400).json({ error: 'Strava is not connected for this profile.' });
+    }
+    const result = await syncAthleteFromStrava(db, req.user.uid, profile, tokSnap.data(), {
+      full,
+      maxPrChecks: full ? 12 : 6,
+    });
+    return res.json(result);
+  } catch (err) {
+    console.error('strava sync error:', err);
+    return res.status(err.status || 500).json({ error: err.message || 'Strava sync failed' });
+  }
+});
+
+app.post('/api/strava/disconnect', requireAuth, async (req, res) => {
+  try {
+    const handle = String(req.body?.handle || '').trim().toLowerCase();
+    await assertProfileOwner(handle, req.user.uid);
+    await db.collection('stravaTokens').doc(req.user.uid).delete();
+    await db.collection('profiles').doc(handle).set(
+      { stravaConnected: false, updatedAt: new Date().toISOString() },
+      { merge: true }
+    );
+    return res.json({ disconnected: true });
+  } catch (err) {
+    return res.status(err.status || 500).json({ error: err.message || 'Could not disconnect Strava' });
+  }
+});
+
+// ─── Strava Webhooks (real-time activity sync) ───────────────
+app.get('/api/strava/webhook', (req, res) => {
+  const { verifyToken } = getStravaEnv();
+  if (
+    req.query['hub.mode'] === 'subscribe' &&
+    req.query['hub.verify_token'] === verifyToken
+  ) {
+    return res.json({ 'hub.challenge': req.query['hub.challenge'] });
+  }
+  return res.status(403).json({ error: 'Invalid verify token' });
+});
+
+app.post('/api/strava/webhook', (req, res) => {
+  // Strava requires a 200 OK within 2 seconds
+  res.status(200).json({ received: true });
+
+  const evt = req.body || {};
+  if (evt.object_type !== 'activity' || !evt.owner_id || !evt.object_id) return;
+
+  (async () => {
+    try {
+      const snap = await db
+        .collection('stravaTokens')
+        .where('athleteId', '==', Number(evt.owner_id))
+        .limit(1)
+        .get();
+      if (snap.empty) return;
+      const tokenDoc = snap.docs[0].data();
+      const profSnap = await db.collection('profiles').doc(tokenDoc.handle).get();
+      if (!profSnap.exists) return;
+      await syncSingleStravaActivity(
+        db,
+        tokenDoc.uid,
+        profSnap.data(),
+        tokenDoc,
+        evt.object_id,
+        evt.aspect_type
+      );
+    } catch (err) {
+      console.error('webhook sync error:', err);
+    }
+  })();
+});
+
+// ─── CSV Import & Demo Activities (instant zero-friction data) ─
+app.post('/api/activities/import', requireAuth, async (req, res) => {
+  try {
+    const handle = String(req.body?.handle || '').trim().toLowerCase();
+    const csv = String(req.body?.csv || '');
+    const profile = await assertProfileOwner(handle, req.user.uid);
+    if (!csv.trim()) {
+      return res.status(400).json({ error: 'CSV content is required.' });
+    }
+    const activities = parseStravaCsv(csv, { showHeartRate: profile.showHeartRate });
+    if (!activities.length) {
+      return res.status(400).json({
+        error: 'No valid activities found in CSV. Upload Strava activities.csv (with Date, Activity Name, Activity Type, Distance, Moving Time).',
+      });
+    }
+    const nowIso = new Date().toISOString();
+    await db.collection('activityLogs').doc(handle).set({
+      handle,
+      ownerId: req.user.uid,
+      isPublic: profile.isPublic !== false,
+      athlete: { name: profile.name || handle, city: profile.basedIn || '', state: '', country: '' },
+      activities,
+      prs: {},
+      syncedAt: nowIso,
+      updatedAt: nowIso,
+    });
+    const summary = computeProfileSummary(activities, profile.timezone);
+    await db.collection('profiles').doc(handle).set(
+      { ...summary, lastSyncedAt: nowIso, updatedAt: nowIso },
+      { merge: true }
+    );
+    return res.json({ imported: activities.length, syncedAt: nowIso });
+  } catch (err) {
+    console.error('csv import error:', err);
+    return res.status(err.status || 500).json({ error: err.message || 'CSV import failed' });
+  }
+});
+
+app.post('/api/activities/demo', requireAuth, async (req, res) => {
+  try {
+    const handle = String(req.body?.handle || '').trim().toLowerCase();
+    const profile = await assertProfileOwner(handle, req.user.uid);
+    const { activities, prs } = generateDemoActivities(handle);
+    const nowIso = new Date().toISOString();
+    await db.collection('activityLogs').doc(handle).set({
+      handle,
+      ownerId: req.user.uid,
+      isPublic: profile.isPublic !== false,
+      athlete: { name: profile.name || handle, city: profile.basedIn || '', state: '', country: '' },
+      activities,
+      prs,
+      syncedAt: nowIso,
+      updatedAt: nowIso,
+    });
+    const summary = computeProfileSummary(activities, profile.timezone);
+    await db.collection('profiles').doc(handle).set(
+      { ...summary, lastSyncedAt: nowIso, updatedAt: nowIso },
+      { merge: true }
+    );
+    return res.json({ seeded: activities.length, syncedAt: nowIso });
+  } catch (err) {
+    console.error('demo seed error:', err);
+    return res.status(err.status || 500).json({ error: err.message || 'Demo seed failed' });
+  }
+});
+
+// ─── Static Files + SPA Routing ──────────────────────────────
+const publicDir = path.join(__dirname, 'public');
+app.use(express.static(publicDir, { maxAge: '5m' }));
+
+app.get('*', (_req, res) => {
+  res.sendFile(path.join(publicDir, 'index.html'));
+});
+
+const PORT = Number(process.env.PORT) || 8080;
+const HOST = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
+app.listen(PORT, HOST, () => {
+  console.log(`Run Club running at http://localhost:${PORT}`);
+});

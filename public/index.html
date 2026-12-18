@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0E1814">
+  <meta name="color-scheme" content="dark">
+  <title>Run Club</title>
+  <meta name="description" content="Running crew hub: weekly mileage board, shared race countdowns, and personal Strava activity pages.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800;900&family=Libre+Franklin:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+<div id="auth-fallback-banner" class="banner" hidden>
+  <div class="wrap">
+    <span>Sign-in popups can be blocked inside embedded previews. Open this page in a full browser tab to sign in with Google.</span>
+    <a id="open-standalone-link" href="/" target="_blank" rel="noopener noreferrer">Open in Browser to Sign In</a>
+  </div>
+</div>
+
+<header class="nav">
+  <div class="wrap">
+    <a href="/" class="wordmark" id="nav-brand"><span class="dot"></span><span id="club-name-text">Run Club</span></a>
+    <nav class="nav-links" aria-label="Primary">
+      <a href="/" id="nav-crew">Crew</a>
+      <a href="/#crew-board" id="nav-board">Leaderboard</a>
+      <a href="/#crew-races" id="nav-crew-races">Crew Races</a>
+    </nav>
+    <div class="nav-actions">
+      <div class="pill-toggle" id="unit-toggle" role="group" aria-label="Distance units">
+        <button type="button" data-unit="imperial" aria-pressed="true">mi</button>
+        <button type="button" data-unit="metric" aria-pressed="false">km</button>
+      </div>
+      <button type="button" class="btn btn-sm btn-quiet" id="nav-my-page" hidden>My Page</button>
+      <button type="button" class="btn btn-sm btn-primary" id="nav-join-btn">Join Crew</button>
+      <button type="button" class="btn btn-sm btn-quiet" id="nav-auth-btn">Sign in with Google</button>
+    </div>
+  </div>
+</header>
+
+<div id="profile-subbar" class="profile-subbar" hidden>
+  <div class="wrap">
+    <div class="subbar-left">
+      <a href="/" class="back-link">← Crew Hub</a>
+      <div class="toggle" id="sport-tabs" role="group" aria-label="Choose a sport"></div>
+    </div>
+    <div class="subbar-right">
+      <span id="profile-badge" class="badge" hidden></span>
+      <button type="button" class="btn btn-sm btn-quiet" id="btn-share-profile">Copy Link</button>
+      <button type="button" class="btn btn-sm" id="btn-sync-now" hidden>Sync Strava</button>
+      <button type="button" class="btn btn-sm btn-primary" id="btn-edit-profile" hidden>Edit Page</button>
+    </div>
+  </div>
+</div>
+
+<main id="app-root">
+  <div id="loading-view">Loading Run Club…</div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span id="footer-left">Run Club — shared running stats, race countdowns, and training logs.</span>
+    <span id="footer-right">Not affiliated with or endorsed by Strava.</span>
+  </div>
+</footer>
+
+<div id="tip" role="tooltip"></div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+
+<div id="lightbox" role="dialog" aria-modal="true" aria-label="Photo viewer">
+  <button class="lb-btn" id="lightbox-close" aria-label="Close photo">✕</button>
+  <button class="lb-btn" id="lightbox-prev" aria-label="Previous photo">←</button>
+  <img id="lightbox-img" src="" alt="">
+  <button class="lb-btn" id="lightbox-next" aria-label="Next photo">→</button>
+  <div id="lightbox-caption"></div>
+</div>
+
+<div id="modal-root"></div>
+
+<script type="module" src="/dist/app.js"></script>
+</body>
+</html>

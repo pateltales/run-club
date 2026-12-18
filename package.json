@@ -1,0 +1,23 @@
+{
+  "name": "run-club",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Multi-user running and Strava activity showcase for a running crew.",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "chart.js": "^4.4.7",
+    "express": "^4.21.2",
+    "firebase": "^11.4.0",
+    "firebase-admin": "^13.2.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}
