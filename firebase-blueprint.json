@@ -146,6 +146,17 @@
         "updatedAt": { "type": "string", "maxLength": 40 }
       },
       "required": ["challengeId", "uid", "handle", "name", "isPublic", "days", "totalMiles", "daysCompleted", "updatedAt"]
+    },
+    "AuthHandoff": {
+      "title": "Single-Use Auth Handoff",
+      "description": "Server-only short-lived nonce exchanged once for a Firebase Custom Token after Strava OAuth sign-in.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "exp": { "type": "integer" },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["uid", "exp", "createdAt"]
     }
   },
   "firestore": {
@@ -176,6 +187,10 @@
     "/challenge7x7/{uid}": {
       "schema": "Challenge7x7Member",
       "description": "Server-managed 7x7 Challenge participant daily check-ins and totals"
+    },
+    "/authHandoffs/{nonce}": {
+      "schema": "AuthHandoff",
+      "description": "Server-only single-use Strava OAuth sign-in handoff nonces"
     }
   }
 }

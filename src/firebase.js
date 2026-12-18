@@ -3,6 +3,7 @@ import {
   GoogleAuthProvider,
   getAuth,
   onAuthStateChanged,
+  signInWithCustomToken,
   signInWithPopup,
   signOut,
 } from 'firebase/auth';
@@ -87,6 +88,11 @@ export async function signInWithGoogle() {
     }
     throw err;
   }
+}
+
+export async function signInWithToken(customToken) {
+  const res = await signInWithCustomToken(auth, customToken);
+  return res.user;
 }
 
 export async function signOutUser() {

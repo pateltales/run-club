@@ -158,7 +158,85 @@ app.post('/api/profile/sync-visibility', requireAuth, async (req, res) => {
   }
 });
 
-// ─── Strava OAuth Flow ───────────────────────────────────────
+// ─── Strava OAuth Flow (both 1-click Strava Login & Account Link) ─
+function slugifyName(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .replace(/^[^a-z0-9]+/, '')
+    .slice(0, 24);
+}
+
+async function pickUniqueHandle(athlete) {
+  const first = slugifyName(athlete?.firstname);
+  const full = slugifyName(`${athlete?.firstname || ''}-${athlete?.lastname || ''}`);
+  const candidates = [];
+  if (first.length >= 3) candidates.push(first);
+  if (full.length >= 2 && full !== first) candidates.push(full);
+  const base = first.length >= 2 ? first : full.length >= 2 ? full : `runner`;
+  for (let i = 2; i <= 15; i++) candidates.push(`${base.slice(0, 24)}-${i}`);
+  candidates.push(`athlete-${athlete?.id || Date.now()}`);
+
+  for (const cand of candidates) {
+    if (!HANDLE_RE.test(cand)) continue;
+    const snap = await db.collection('profiles').doc(cand).get();
+    if (!snap.exists) return cand;
+  }
+  return `athlete-${athlete?.id || Date.now()}`;
+}
+
+app.get('/api/strava/login', (req, res) => {
+  if (!isStravaConfigured()) {
+    return res.redirect('/?strava_error=not_configured');
+  }
+  const rawReturn = String(req.query.returnTo || '/7x7');
+  const returnTo = rawReturn === '/7x7' || rawReturn === '/' ? rawReturn : '/7x7';
+  const join7x7 = returnTo === '/7x7';
+  const invite = String(req.query.invite || '').trim();
+
+  const { clientId } = getStravaEnv();
+  const redirectUri = `${getBaseUrl(req)}/api/strava/callback`;
+  const state = signOAuthState({
+    mode: 'login',
+    returnTo,
+    join7x7,
+    invite,
+    exp: Date.now() + 15 * 60 * 1000,
+  });
+  const url =
+    `https://www.strava.com/oauth/authorize?client_id=${encodeURIComponent(clientId)}` +
+    `&response_type=code&redirect_uri=${encodeURIComponent(redirectUri)}` +
+    `&approval_prompt=auto&scope=read,activity:read&state=${encodeURIComponent(state)}`;
+  return res.redirect(url);
+});
+
+app.post('/api/auth/exchange-handoff', async (req, res) => {
+  try {
+    const nonce = String(req.body?.nonce || '').trim();
+    if (!nonce || nonce.length > 80) {
+      return res.status(400).json({ error: 'Invalid login handoff token.' });
+    }
+    const ref = db.collection('authHandoffs').doc(nonce);
+    const data = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return null;
+      const d = snap.data();
+      tx.delete(ref);
+      return d;
+    });
+    if (!data || !data.uid || Date.now() > Number(data.exp || 0)) {
+      return res.status(401).json({ error: 'Login session expired. Click Sign in with Strava again.' });
+    }
+    const customToken = await adminAuth.createCustomToken(data.uid);
+    return res.json({ customToken });
+  } catch (err) {
+    console.error('exchange-handoff error:', err);
+    return res.status(500).json({ error: 'Could not complete Strava sign-in.' });
+  }
+});
+
 app.get('/api/strava/auth-url', requireAuth, async (req, res) => {
   try {
     if (!isStravaConfigured()) {
@@ -173,6 +251,7 @@ app.get('/api/strava/auth-url', requireAuth, async (req, res) => {
     const { clientId } = getStravaEnv();
     const redirectUri = `${getBaseUrl(req)}/api/strava/callback`;
     const state = signOAuthState({
+      mode: 'link',
       uid: req.user.uid,
       handle,
       returnTo,
@@ -193,22 +272,101 @@ app.get('/api/strava/callback', async (req, res) => {
   if (!state) {
     return res.redirect('/?strava_error=invalid_state');
   }
-  const { uid, handle } = state;
-  const dest = state.returnTo === '/7x7' ? '/7x7' : `/@${encodeURIComponent(handle)}`;
+
+  const isLoginMode = state.mode === 'login';
+  const fallbackDest = state.returnTo === '/7x7' ? '/7x7' : state.handle ? `/@${encodeURIComponent(state.handle)}` : '/';
+
   if (req.query.error) {
-    return res.redirect(`${dest}?strava_error=denied`);
+    return res.redirect(`${fallbackDest}?strava_error=denied`);
   }
   const code = String(req.query.code || '');
   const scope = String(req.query.scope || '');
   if (!code || !scope.includes('activity:read')) {
-    return res.redirect(`${dest}?strava_error=missing_scope`);
+    return res.redirect(`${fallbackDest}?strava_error=missing_scope`);
   }
 
   try {
-    const profile = await assertProfileOwner(handle, uid);
     const tok = await exchangeStravaCode(code);
-    const athleteId = Number(tok.athlete?.id) || 0;
+    const athlete = tok.athlete || {};
+    const athleteId = Number(athlete.id) || 0;
     const nowIso = new Date().toISOString();
+
+    let uid;
+    let handle;
+    let profile;
+
+    if (isLoginMode) {
+      if (!athleteId) {
+        return res.redirect(`${fallbackDest}?strava_error=exchange_failed`);
+      }
+
+      // 1. Check if this Strava athlete already has an account (Google-linked or Strava-only)
+      const tokMatch = await db.collection('stravaTokens').where('athleteId', '==', athleteId).limit(1).get();
+      if (!tokMatch.empty) {
+        const existingTok = tokMatch.docs[0].data();
+        uid = existingTok.uid;
+        handle = existingTok.handle;
+        const pSnap = await db.collection('profiles').doc(handle).get();
+        if (pSnap.exists) profile = pSnap.data();
+      }
+
+      if (!profile) {
+        const profMatch = await db.collection('profiles').where('stravaAthleteId', '==', athleteId).limit(1).get();
+        if (!profMatch.empty) {
+          profile = profMatch.docs[0].data();
+          uid = profile.ownerId;
+          handle = profile.handle;
+        }
+      }
+
+      // 2. Brand new runner via 1-click Strava Login
+      if (!profile) {
+        if (!state.join7x7 && CLUB_INVITE_CODE) {
+          const a = Buffer.from(String(state.invite || ''));
+          const b = Buffer.from(CLUB_INVITE_CODE);
+          if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+            return res.redirect('/?strava_error=invite_required');
+          }
+        }
+        uid = `strava_${athleteId}`;
+        handle = await pickUniqueHandle(athlete);
+        const displayName = `${athlete.firstname || ''} ${athlete.lastname || ''}`.trim() || handle;
+        profile = {
+          handle,
+          ownerId: uid,
+          name: displayName.slice(0, 80),
+          basedIn: String(athlete.city || '').slice(0, 80),
+          runningSince: null,
+          stravaProfileUrl: `https://www.strava.com/athletes/${athleteId}`,
+          timezone: 'America/Los_Angeles',
+          units: 'imperial',
+          sports: [],
+          showHeartRate: true,
+          maxHr: 190,
+          onlyPublicActivities: false,
+          isPublic: true,
+          stravaConnected: true,
+          stravaAthleteId: athleteId,
+          heroPhotoUrl: '',
+          weeklyMiles: 0,
+          weeklyRuns: 0,
+          ytdMiles: 0,
+          totalActivities: 0,
+          latestActivityName: '',
+          latestActivityDate: '',
+          latestActivityMiles: 0,
+          lastSyncedAt: null,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        await db.collection('approvedMembers').doc(uid).set({ uid, handle, approvedAt: nowIso }, { merge: true });
+        await db.collection('profiles').doc(handle).set(profile);
+      }
+    } else {
+      uid = state.uid;
+      handle = state.handle;
+      profile = await assertProfileOwner(handle, uid);
+    }
 
     const tokenDoc = {
       uid,
@@ -224,10 +382,45 @@ app.get('/api/strava/callback', async (req, res) => {
     await db.collection('stravaTokens').doc(uid).set(tokenDoc, { merge: true });
 
     await syncAthleteFromStrava(db, uid, profile, tokenDoc, { full: true, maxPrChecks: 10 });
+
+    // Auto-enroll in 7x7 Challenge if coming from /7x7
+    if (state.join7x7) {
+      const logSnap = await db.collection('activityLogs').doc(handle).get();
+      const activities = logSnap.exists ? logSnap.data().activities || [] : [];
+      const freshProfSnap = await db.collection('profiles').doc(handle).get();
+      const freshProfile = freshProfSnap.exists ? freshProfSnap.data() : profile;
+      const stats = compute7x7Stats(activities);
+      const chalRef = db.collection('challenge7x7').doc(uid);
+      const existingChal = await chalRef.get();
+      await chalRef.set({
+        challengeId: CHALLENGE_7X7.id,
+        uid,
+        handle,
+        name: freshProfile.name || handle,
+        basedIn: freshProfile.basedIn || '',
+        isPublic: true,
+        stravaConnected: true,
+        ...stats,
+        joinedAt: existingChal.exists ? existingChal.data().joinedAt || nowIso : nowIso,
+        updatedAt: nowIso,
+      });
+    }
+
+    const dest = state.join7x7 ? '/7x7' : `/@${encodeURIComponent(handle)}`;
+    if (isLoginMode) {
+      const nonce = crypto.randomBytes(24).toString('base64url');
+      await db.collection('authHandoffs').doc(nonce).set({
+        uid,
+        exp: Date.now() + 2 * 60 * 1000,
+        createdAt: nowIso,
+      });
+      return res.redirect(`${dest}?handoff=${encodeURIComponent(nonce)}&strava=connected`);
+    }
+
     return res.redirect(`${dest}?strava=connected`);
   } catch (err) {
     console.error('strava callback error:', err);
-    return res.redirect(`${dest}?strava_error=exchange_failed`);
+    return res.redirect(`${fallbackDest}?strava_error=exchange_failed`);
   }
 });
 

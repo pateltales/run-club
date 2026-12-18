@@ -13,6 +13,7 @@ import {
   db,
   handleFirestoreError,
   signInWithGoogle,
+  signInWithToken,
   signOutUser,
   watchAuth,
 } from './firebase.js';
@@ -75,12 +76,14 @@ function updateNavUI() {
 
   if (state.user) {
     authBtn.textContent = 'Sign out';
+    authBtn.className = 'btn btn-sm btn-quiet';
     authBtn.onclick = async () => {
       await signOutUser();
       showToast('Signed out.');
     };
   } else {
-    authBtn.textContent = 'Sign in with Google';
+    authBtn.textContent = state.config.stravaConfigured ? 'Google' : 'Sign in with Google';
+    authBtn.className = 'btn btn-sm btn-quiet';
     authBtn.onclick = async () => {
       try {
         await signInWithGoogle();
@@ -95,9 +98,19 @@ function updateNavUI() {
     myPageBtn.textContent = `/@${state.myProfile.handle}`;
     myPageBtn.onclick = () => navigate(`/@${state.myProfile.handle}`);
     joinBtn.hidden = true;
+  } else if (!state.user && state.config.stravaConfigured) {
+    myPageBtn.hidden = true;
+    joinBtn.hidden = false;
+    joinBtn.className = 'btn btn-sm btn-strava';
+    joinBtn.textContent = 'Sign in with Strava';
+    joinBtn.onclick = () => {
+      const target = state.route.kind === 'challenge' ? '/7x7' : '/7x7';
+      window.location.href = `/api/strava/login?returnTo=${encodeURIComponent(target)}`;
+    };
   } else {
     myPageBtn.hidden = true;
     joinBtn.hidden = false;
+    joinBtn.className = 'btn btn-sm btn-primary';
     joinBtn.textContent = state.user ? 'Create My Page' : 'Join Crew';
     joinBtn.onclick = openJoin;
   }
@@ -167,6 +180,7 @@ async function renderCrew() {
       profiles,
       races,
       challengeCount: chalSnap.size || 0,
+      stravaConfigured: state.config.stravaConfigured,
       units: state.units,
       user: state.user,
       myProfile: state.myProfile,
@@ -483,21 +497,40 @@ window.addEventListener('popstate', () => {
 });
 
 // Check URL query flags from Strava OAuth redirect
-function handleQueryToasts() {
+async function handleQueryHandoffAndToasts() {
   const q = new URLSearchParams(window.location.search);
-  if (q.get('strava') === 'connected') {
-    showToast('Strava connected and activities synced!', 'good');
-  } else if (q.get('strava_error')) {
+  const handoff = q.get('handoff');
+  const stravaOk = q.get('strava') === 'connected';
+  const stravaErr = q.get('strava_error');
+
+  if (handoff || stravaOk || stravaErr) {
+    window.history.replaceState(null, '', window.location.pathname);
+  }
+
+  if (handoff) {
+    try {
+      const { customToken } = await apiFetch('/api/auth/exchange-handoff', {
+        method: 'POST',
+        body: JSON.stringify({ nonce: handoff }),
+      });
+      await signInWithToken(customToken);
+    } catch (err) {
+      showToast(esc(err.message || 'Could not complete Strava sign-in.'), 'bad');
+      return;
+    }
+  }
+
+  if (stravaOk) {
+    showToast('Signed in with Strava and activities synced!', 'good');
+  } else if (stravaErr) {
     const map = {
       denied: 'Strava authorization was cancelled.',
       missing_scope: 'Please keep activity access checked on Strava.',
       invalid_state: 'Strava login session expired. Please try connecting again.',
-      exchange_failed: 'Could not complete Strava connection. Check server Strava keys.',
+      invite_required: 'New Crew Hub signups need the invite code—or join directly via /7x7!',
+      exchange_failed: 'Could not complete Strava connection. Please try again.',
     };
-    showToast(map[q.get('strava_error')] || 'Strava connection failed.', 'bad');
-  }
-  if (q.has('strava') || q.has('strava_error')) {
-    window.history.replaceState(null, '', window.location.pathname);
+    showToast(map[stravaErr] || 'Strava connection failed.', 'bad');
   }
 }
 
@@ -508,8 +541,8 @@ async function boot() {
     // defaults
   }
   state.route = parseRoute();
-  handleQueryToasts();
   updateNavUI();
+  await handleQueryHandoffAndToasts();
 
   let firstAuthResolved = false;
   watchAuth(async (user) => {

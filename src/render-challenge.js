@@ -189,12 +189,15 @@ export function renderChallengeView(root, ctx) {
             <h1>The 7×7 Challenge</h1>
             <p class="lede">
               <span><strong>Dec 21 – Dec 27, 2026.</strong> Run or walk <strong>${dailyTargetDisp}</strong> every day for 7 straight days to finish at <strong>${totalTargetDisp}</strong>.</span>
-              <span>Anyone with this link can join, connect Strava for automatic daily check-ins, and track the crew live.</span>
+              <span>One click with Strava to join—no separate login needed. Every run &amp; walk updates live.</span>
             </p>
             <div class="crew-cta-row">
               ${
                 !myEntry
-                  ? `<button type="button" class="btn btn-primary" id="chal-join-btn">${myProfile ? 'Join 7×7 Challenge (1 Click)' : 'Join the 7×7 Challenge'}</button>`
+                  ? !user && config.stravaConfigured
+                    ? `<a href="/api/strava/login?returnTo=%2F7x7" class="btn btn-strava" id="chal-strava-join-btn">Join with Strava</a>
+                       <button type="button" class="btn btn-quiet" id="chal-join-btn">No Strava? Join manually</button>`
+                    : `<button type="button" class="btn btn-primary" id="chal-join-btn">${myProfile ? 'Join 7×7 Challenge (1 Click)' : 'Join the 7×7 Challenge'}</button>`
                   : `
                     ${
                       !myEntry.stravaConnected
@@ -288,9 +291,13 @@ export function renderChallengeView(root, ctx) {
           participantCount === 0
             ? `<div class="empty-card">
                 <h3>Be the first on the 7×7 board</h3>
-                <p>Join with Google, connect Strava (or log manually), and send this <code>/7x7</code> link to your running group.</p>
+                <p>Click <strong>Join with Strava</strong> to hop in with one click, then send this <code>/7x7</code> link to your running group.</p>
                 <div class="crew-cta-row" style="justify-content:center">
-                  <button type="button" class="btn btn-primary" id="chal-empty-join">Join the 7×7 Challenge</button>
+                  ${
+                    !user && config.stravaConfigured
+                      ? `<a href="/api/strava/login?returnTo=%2F7x7" class="btn btn-strava">Join with Strava</a>`
+                      : `<button type="button" class="btn btn-primary" id="chal-empty-join">Join the 7×7 Challenge</button>`
+                  }
                   <button type="button" class="btn btn-quiet" id="chal-empty-sample">Preview Sample Board</button>
                 </div>
               </div>`

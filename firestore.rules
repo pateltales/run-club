@@ -27,6 +27,7 @@ rules_version = '2';
 // - Collection approvedMembers (ID: uid) -> server-managed single-handle invite approval (owner get only; no client list/write).
 // - Collection stravaTokens (ID: uid) -> server-only OAuth tokens (deny all client access).
 // - Collection challenge7x7 (ID: uid) -> server-managed 7x7 Challenge participant daily check-ins & totals (public/owner read; no client write).
+// - Collection authHandoffs (ID: nonce) -> server-only short-lived Strava OAuth sign-in handoffs (deny all client access).
 //
 // Access Matrix:
 // - profiles/{handle}: get if nonexistent, public, or owner; list if public or owner; create if authenticated + approvedMembers/{uid}.handle == handle + valid initial state; update if owner (immutable handle/ownerId/createdAt/server-managed fields); delete denied (server Admin SDK only).
@@ -36,6 +37,7 @@ rules_version = '2';
 // - approvedMembers/{uid}: get if owner; list/write denied (server Admin SDK only).
 // - stravaTokens/{uid}: all client access denied (server Admin SDK only).
 // - challenge7x7/{uid}: get if nonexistent, public, or owner; list if public or owner; write denied (server Admin SDK only).
+// - authHandoffs/{nonce}: all client access denied (server Admin SDK only).
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -257,6 +259,10 @@ service cloud.firestore {
       allow get: if resource == null || resource.data.isPublic == true || isOwner(uid);
       allow list: if resource.data.isPublic == true || isOwner(resource.data.uid);
       allow write: if false;
+    }
+
+    match /authHandoffs/{nonce} {
+      allow read, write: if false;
     }
 
     match /{document=**} {
