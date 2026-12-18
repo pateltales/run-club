@@ -4,3 +4,6 @@
 .env.*
 README.md
 *.log
+public/dist/*.map
+node_modules/.cache/
+.cache/

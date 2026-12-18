@@ -12,12 +12,12 @@
     "node": ">=20"
   },
   "dependencies": {
-    "chart.js": "^4.4.7",
     "express": "^4.21.2",
-    "firebase": "^11.4.0",
     "firebase-admin": "^13.2.0"
   },
   "devDependencies": {
-    "esbuild": "^0.25.0"
+    "chart.js": "^4.4.7",
+    "esbuild": "^0.25.0",
+    "firebase": "^11.4.0"
   }
 }
