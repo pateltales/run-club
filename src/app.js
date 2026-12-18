@@ -6,7 +6,7 @@ import {
   query,
   where,
 } from 'firebase/firestore';
-import { openEditorDrawer, openJoinModal } from './editor.js';
+import { openChallengeLogModal, openEditorDrawer, openJoinModal } from './editor.js';
 import {
   OperationType,
   apiFetch,
@@ -16,6 +16,7 @@ import {
   signOutUser,
   watchAuth,
 } from './firebase.js';
+import { renderChallengeView } from './render-challenge.js';
 import { renderCrewView } from './render-crew.js';
 import { destroyProfileCharts, renderProfileView } from './render-profile.js';
 import {
@@ -31,6 +32,7 @@ const state = {
   myProfile: null,
   units: 'imperial',
   route: { kind: 'crew', handle: null },
+  challengeSamplePreview: false,
 };
 
 const rootEl = document.getElementById('app-root');
@@ -38,6 +40,7 @@ const subbarEl = document.getElementById('profile-subbar');
 
 function parseRoute(pathname = window.location.pathname) {
   const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean === '/7x7' || clean === '/challenge/7x7') return { kind: 'challenge', handle: null };
   if (clean === '/preview') return { kind: 'preview', handle: 'sample-runner' };
   const m = clean.match(/^\/@([a-z0-9][a-z0-9_-]{1,29})$/i);
   if (m) return { kind: 'profile', handle: m[1].toLowerCase() };
@@ -49,6 +52,7 @@ function navigate(url, replace = false) {
   if (replace) window.history.replaceState(null, '', u.pathname + u.search + u.hash);
   else window.history.pushState(null, '', u.pathname + u.search + u.hash);
   state.route = parseRoute(u.pathname);
+  updateNavUI();
   renderCurrentRoute();
   if (u.hash) {
     setTimeout(() => document.querySelector(u.hash)?.scrollIntoView({ behavior: 'smooth' }), 60);
@@ -61,6 +65,9 @@ function updateNavUI() {
   document.getElementById('club-name-text').textContent = state.config.clubName;
   document.getElementById('footer-left').textContent =
     `${state.config.clubName} — shared running stats, race countdowns, and training logs.`;
+
+  document.getElementById('nav-crew')?.classList.toggle('active', state.route.kind === 'crew');
+  document.getElementById('nav-7x7')?.classList.toggle('active', state.route.kind === 'challenge');
 
   const authBtn = document.getElementById('nav-auth-btn');
   const joinBtn = document.getElementById('nav-join-btn');
@@ -143,13 +150,14 @@ async function renderCrew() {
   rootEl.innerHTML = '<div id="loading-view">Loading crew…</div>';
 
   try {
-    const [profSnap, raceSnap] = await Promise.all([
+    const [profSnap, raceSnap, chalSnap] = await Promise.all([
       getDocs(query(collection(db, 'profiles'), where('isPublic', '==', true))).catch((e) =>
         handleFirestoreError(e, OperationType.LIST, 'profiles')
       ),
       getDocs(query(collection(db, 'races'), where('isPublic', '==', true))).catch((e) =>
         handleFirestoreError(e, OperationType.LIST, 'races')
       ),
+      getDocs(query(collection(db, 'challenge7x7'), where('isPublic', '==', true))).catch(() => ({ size: 0 })),
     ]);
 
     const profiles = profSnap.docs.map((d) => d.data());
@@ -158,6 +166,7 @@ async function renderCrew() {
     renderCrewView(rootEl, {
       profiles,
       races,
+      challengeCount: chalSnap.size || 0,
       units: state.units,
       user: state.user,
       myProfile: state.myProfile,
@@ -317,8 +326,125 @@ function renderSamplePreview() {
   });
 }
 
+async function renderChallenge() {
+  destroyProfileCharts();
+  subbarEl.hidden = true;
+  document.body.style.setProperty('--accent', '#72B572');
+  document.title = `7×7 Challenge · ${state.config.clubName}`;
+  rootEl.innerHTML = '<div id="loading-view">Loading 7×7 Challenge…</div>';
+
+  try {
+    const snap = await getDocs(
+      query(collection(db, 'challenge7x7'), where('isPublic', '==', true))
+    ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'challenge7x7'));
+    const members = snap.docs.map((d) => d.data());
+
+    const startStravaFrom7x7 = async (handle) => {
+      try {
+        const { url } = await apiFetch(
+          `/api/strava/auth-url?handle=${encodeURIComponent(handle)}&returnTo=${encodeURIComponent('/7x7')}`
+        );
+        window.location.href = url;
+      } catch (err) {
+        showToast(esc(err.message), 'bad');
+      }
+    };
+
+    renderChallengeView(rootEl, {
+      members,
+      units: state.units,
+      user: state.user,
+      myProfile: state.myProfile,
+      config: state.config,
+      isSamplePreview: state.challengeSamplePreview,
+      onToggleSample: () => {
+        state.challengeSamplePreview = !state.challengeSamplePreview;
+        renderChallenge();
+      },
+      onJoinChallenge: async () => {
+        if (state.user && state.myProfile) {
+          try {
+            await apiFetch('/api/challenges/7x7/join', {
+              method: 'POST',
+              body: JSON.stringify({ handle: state.myProfile.handle }),
+            });
+            state.challengeSamplePreview = false;
+            showToast(`You're in the 7×7 Challenge!`, 'good');
+            await renderChallenge();
+          } catch (err) {
+            showToast(esc(err.message), 'bad');
+          }
+          return;
+        }
+
+        openJoinModal({
+          config: state.config,
+          user: state.user,
+          challengeMode: true,
+          onCreated: async (newProfile) => {
+            state.myProfile = newProfile;
+            state.units = newProfile.units || state.units;
+            state.challengeSamplePreview = false;
+            updateNavUI();
+            if (state.config.stravaConfigured) {
+              await startStravaFrom7x7(newProfile.handle);
+            } else {
+              await renderChallenge();
+            }
+          },
+        });
+      },
+      onConnectStrava: async () => {
+        if (!state.myProfile) return;
+        await startStravaFrom7x7(state.myProfile.handle);
+      },
+      onSyncNow: async () => {
+        try {
+          showToast('Syncing your latest runs & walks…');
+          await apiFetch('/api/challenges/7x7/sync', { method: 'POST' });
+          showToast('7×7 progress updated!', 'good');
+          await renderChallenge();
+        } catch (err) {
+          showToast(esc(err.message), 'bad');
+        }
+      },
+      onOpenLogModal: () => {
+        openChallengeLogModal({
+          units: state.units,
+          onLogged: async () => {
+            state.challengeSamplePreview = false;
+            await renderChallenge();
+          },
+        });
+      },
+      onLeaveChallenge: async () => {
+        try {
+          await apiFetch('/api/challenges/7x7/leave', { method: 'DELETE' });
+          showToast('You left the 7×7 Challenge.');
+          await renderChallenge();
+        } catch (err) {
+          showToast(esc(err.message), 'bad');
+        }
+      },
+      onCopyLink: async () => {
+        const link = `${window.location.origin}/7x7`;
+        try {
+          await navigator.clipboard.writeText(link);
+          showToast(`Copied challenge link: ${esc(link)}`, 'good');
+        } catch {
+          showToast(esc(link));
+        }
+      },
+      onNavigate: navigate,
+    });
+  } catch (err) {
+    rootEl.innerHTML = `<div class="wrap"><div class="empty-card"><h3>Could not load 7×7 Challenge</h3><p>${esc(err.message)}</p></div></div>`;
+  }
+}
+
 async function renderCurrentRoute() {
-  if (state.route.kind === 'profile') await renderProfile(state.route.handle);
+  if (state.route.kind === 'challenge') await renderChallenge();
+  else if (state.route.kind === 'profile') await renderProfile(state.route.handle);
   else if (state.route.kind === 'preview') renderSamplePreview();
   else await renderCrew();
 }

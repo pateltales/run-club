@@ -120,6 +120,32 @@
         "updatedAt": { "type": "string", "maxLength": 40 }
       },
       "required": ["uid", "handle", "athleteId", "accessToken", "refreshToken", "expiresAt", "updatedAt"]
+    },
+    "Challenge7x7Member": {
+      "title": "7x7 Challenge Participant",
+      "description": "Server-computed daily completion and aggregate stats for a runner enrolled in the Dec 21-27 7x7 Challenge.",
+      "type": "object",
+      "properties": {
+        "challengeId": { "type": "string", "maxLength": 40 },
+        "uid": { "type": "string", "maxLength": 128 },
+        "handle": { "type": "string", "maxLength": 30 },
+        "name": { "type": "string", "maxLength": 80 },
+        "basedIn": { "type": "string", "maxLength": 80 },
+        "isPublic": { "type": "boolean" },
+        "stravaConnected": { "type": "boolean" },
+        "days": { "type": "object" },
+        "totalMiles": { "type": "number", "minimum": 0 },
+        "daysCompleted": { "type": "integer", "minimum": 0, "maximum": 7 },
+        "bestStreak": { "type": "integer", "minimum": 0, "maximum": 7 },
+        "totalElevationFt": { "type": "integer", "minimum": 0 },
+        "totalMovingSec": { "type": "integer", "minimum": 0 },
+        "biggestDayMiles": { "type": "number", "minimum": 0 },
+        "biggestDayDate": { "type": "string", "maxLength": 20 },
+        "finished49": { "type": "boolean" },
+        "joinedAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["challengeId", "uid", "handle", "name", "isPublic", "days", "totalMiles", "daysCompleted", "updatedAt"]
     }
   },
   "firestore": {
@@ -146,6 +172,10 @@
     "/stravaTokens/{uid}": {
       "schema": "StravaToken",
       "description": "Server-only Strava OAuth tokens and incremental sync state"
+    },
+    "/challenge7x7/{uid}": {
+      "schema": "Challenge7x7Member",
+      "description": "Server-managed 7x7 Challenge participant daily check-ins and totals"
     }
   }
 }

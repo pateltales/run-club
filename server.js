@@ -18,6 +18,11 @@ import {
   syncSingleStravaActivity,
   verifyOAuthState,
 } from './lib/strava.js';
+import {
+  CHALLENGE_7X7,
+  compute7x7Stats,
+  syncChallengeMemberIfEnrolled,
+} from './lib/challenge.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const firebaseConfig = JSON.parse(
@@ -94,7 +99,8 @@ app.get('/api/config', (_req, res) => {
 // ─── Invite Verification & Member Approval ───────────────────
 app.post('/api/onboarding/verify-invite', requireAuth, async (req, res) => {
   try {
-    if (CLUB_INVITE_CODE) {
+    const viaChallenge = String(req.body?.challengeId || '').trim() === CHALLENGE_7X7.id;
+    if (CLUB_INVITE_CODE && !viaChallenge) {
       const provided = String(req.body?.code || '').trim();
       const a = Buffer.from(provided);
       const b = Buffer.from(CLUB_INVITE_CODE);
@@ -157,17 +163,19 @@ app.get('/api/strava/auth-url', requireAuth, async (req, res) => {
   try {
     if (!isStravaConfigured()) {
       return res.status(503).json({
-        error: 'Strava OAuth is not configured on this server yet. Add STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET, or import a Strava CSV / load demo runs.',
+        error: 'Strava OAuth is not configured on this server yet. Add STRAVA_CLIENT_ID and STRAVA_CLIENT_SECRET, or import a Strava CSV / log manually.',
       });
     }
     const handle = String(req.query.handle || '').trim().toLowerCase();
     await assertProfileOwner(handle, req.user.uid);
+    const returnTo = req.query.returnTo === '/7x7' ? '/7x7' : `/@${handle}`;
 
     const { clientId } = getStravaEnv();
     const redirectUri = `${getBaseUrl(req)}/api/strava/callback`;
     const state = signOAuthState({
       uid: req.user.uid,
       handle,
+      returnTo,
       exp: Date.now() + 15 * 60 * 1000,
     });
     const url =
@@ -186,13 +194,14 @@ app.get('/api/strava/callback', async (req, res) => {
     return res.redirect('/?strava_error=invalid_state');
   }
   const { uid, handle } = state;
+  const dest = state.returnTo === '/7x7' ? '/7x7' : `/@${encodeURIComponent(handle)}`;
   if (req.query.error) {
-    return res.redirect(`/@${encodeURIComponent(handle)}?strava_error=denied`);
+    return res.redirect(`${dest}?strava_error=denied`);
   }
   const code = String(req.query.code || '');
   const scope = String(req.query.scope || '');
   if (!code || !scope.includes('activity:read')) {
-    return res.redirect(`/@${encodeURIComponent(handle)}?strava_error=missing_scope`);
+    return res.redirect(`${dest}?strava_error=missing_scope`);
   }
 
   try {
@@ -215,10 +224,10 @@ app.get('/api/strava/callback', async (req, res) => {
     await db.collection('stravaTokens').doc(uid).set(tokenDoc, { merge: true });
 
     await syncAthleteFromStrava(db, uid, profile, tokenDoc, { full: true, maxPrChecks: 10 });
-    return res.redirect(`/@${encodeURIComponent(handle)}?strava=connected`);
+    return res.redirect(`${dest}?strava=connected`);
   } catch (err) {
     console.error('strava callback error:', err);
-    return res.redirect(`/@${encodeURIComponent(handle)}?strava_error=exchange_failed`);
+    return res.redirect(`${dest}?strava_error=exchange_failed`);
   }
 });
 
@@ -246,11 +255,17 @@ app.post('/api/strava/disconnect', requireAuth, async (req, res) => {
   try {
     const handle = String(req.body?.handle || '').trim().toLowerCase();
     await assertProfileOwner(handle, req.user.uid);
+    const nowIso = new Date().toISOString();
     await db.collection('stravaTokens').doc(req.user.uid).delete();
     await db.collection('profiles').doc(handle).set(
-      { stravaConnected: false, updatedAt: new Date().toISOString() },
+      { stravaConnected: false, updatedAt: nowIso },
       { merge: true }
     );
+    const chalRef = db.collection('challenge7x7').doc(req.user.uid);
+    const chalSnap = await chalRef.get();
+    if (chalSnap.exists) {
+      await chalRef.set({ stravaConnected: false, updatedAt: nowIso }, { merge: true });
+    }
     return res.json({ disconnected: true });
   } catch (err) {
     return res.status(err.status || 500).json({ error: err.message || 'Could not disconnect Strava' });
@@ -332,6 +347,7 @@ app.post('/api/activities/import', requireAuth, async (req, res) => {
       { ...summary, lastSyncedAt: nowIso, updatedAt: nowIso },
       { merge: true }
     );
+    await syncChallengeMemberIfEnrolled(db, req.user.uid, { ...profile, ...summary }, activities);
     return res.json({ imported: activities.length, syncedAt: nowIso });
   } catch (err) {
     console.error('csv import error:', err);
@@ -360,10 +376,178 @@ app.post('/api/activities/demo', requireAuth, async (req, res) => {
       { ...summary, lastSyncedAt: nowIso, updatedAt: nowIso },
       { merge: true }
     );
+    await syncChallengeMemberIfEnrolled(db, req.user.uid, { ...profile, ...summary }, activities);
     return res.json({ seeded: activities.length, syncedAt: nowIso });
   } catch (err) {
     console.error('demo seed error:', err);
     return res.status(err.status || 500).json({ error: err.message || 'Demo seed failed' });
+  }
+});
+
+// ─── 7x7 Challenge (Dec 21–27, 2026: 7 miles/day = 49 miles) ─
+app.post('/api/challenges/7x7/join', requireAuth, async (req, res) => {
+  try {
+    let handle = String(req.body?.handle || '').trim().toLowerCase();
+    let profile;
+    if (handle) {
+      profile = await assertProfileOwner(handle, req.user.uid);
+    } else {
+      const snap = await db.collection('profiles').where('ownerId', '==', req.user.uid).limit(1).get();
+      if (snap.empty) {
+        return res.status(400).json({ error: 'Create your runner profile first to join the 7x7 Challenge.' });
+      }
+      profile = snap.docs[0].data();
+      handle = profile.handle;
+    }
+
+    const logSnap = await db.collection('activityLogs').doc(handle).get();
+    const activities = logSnap.exists ? logSnap.data().activities || [] : [];
+    const stats = compute7x7Stats(activities);
+    const nowIso = new Date().toISOString();
+
+    const ref = db.collection('challenge7x7').doc(req.user.uid);
+    const existing = await ref.get();
+    const memberDoc = {
+      challengeId: CHALLENGE_7X7.id,
+      uid: req.user.uid,
+      handle,
+      name: profile.name || handle,
+      basedIn: profile.basedIn || '',
+      isPublic: true,
+      stravaConnected: Boolean(profile.stravaConnected),
+      ...stats,
+      joinedAt: existing.exists ? existing.data().joinedAt || nowIso : nowIso,
+      updatedAt: nowIso,
+    };
+    await ref.set(memberDoc);
+    return res.json({ joined: true, member: memberDoc });
+  } catch (err) {
+    console.error('7x7 join error:', err);
+    return res.status(err.status || 500).json({ error: err.message || 'Could not join challenge' });
+  }
+});
+
+app.post('/api/challenges/7x7/sync', requireAuth, async (req, res) => {
+  try {
+    const snap = await db.collection('profiles').where('ownerId', '==', req.user.uid).limit(1).get();
+    if (snap.empty) return res.status(404).json({ error: 'Runner profile not found.' });
+    const profile = snap.docs[0].data();
+    const tokSnap = await db.collection('stravaTokens').doc(req.user.uid).get();
+    if (tokSnap.exists) {
+      const result = await syncAthleteFromStrava(db, req.user.uid, profile, tokSnap.data(), {
+        full: false,
+        maxPrChecks: 4,
+      });
+      return res.json({ source: 'strava', ...result });
+    }
+    const logSnap = await db.collection('activityLogs').doc(profile.handle).get();
+    const activities = logSnap.exists ? logSnap.data().activities || [] : [];
+    const updated = await syncChallengeMemberIfEnrolled(db, req.user.uid, profile, activities);
+    return res.json({ source: 'cached', updated: Boolean(updated) });
+  } catch (err) {
+    console.error('7x7 sync error:', err);
+    return res.status(err.status || 500).json({ error: err.message || 'Could not sync challenge progress' });
+  }
+});
+
+app.post('/api/challenges/7x7/log', requireAuth, async (req, res) => {
+  try {
+    const snap = await db.collection('profiles').where('ownerId', '==', req.user.uid).limit(1).get();
+    if (snap.empty) return res.status(400).json({ error: 'Create your runner profile first.' });
+    const profile = snap.docs[0].data();
+    const handle = profile.handle;
+
+    const date = String(req.body?.date || '').trim();
+    if (!CHALLENGE_7X7.dates.includes(date)) {
+      return res.status(400).json({ error: 'Date must be between Dec 21 and Dec 27, 2026.' });
+    }
+    const sport = req.body?.sport === 'walk' ? 'walk' : 'run';
+    const miles = Number(req.body?.miles);
+    if (!Number.isFinite(miles) || miles <= 0 || miles > 60) {
+      return res.status(400).json({ error: 'Distance must be between 0.1 and 60 miles.' });
+    }
+    const minutes = Math.max(1, Math.min(1440, Math.round(Number(req.body?.minutes) || miles * (sport === 'walk' ? 16 : 9.5))));
+    const elevationFt = Math.max(0, Math.min(30000, Math.round(Number(req.body?.elevationFt) || 0)));
+    const name = String(req.body?.name || (sport === 'walk' ? '7x7 Walk' : '7x7 Run')).trim().slice(0, 120);
+
+    const logRef = db.collection('activityLogs').doc(handle);
+    const logSnap = await logRef.get();
+    const prevLog = logSnap.exists
+      ? logSnap.data()
+      : {
+          handle,
+          ownerId: req.user.uid,
+          isPublic: profile.isPublic !== false,
+          athlete: { name: profile.name || handle, city: profile.basedIn || '', state: '', country: '' },
+          activities: [],
+          prs: {},
+        };
+
+    const entry = {
+      id: `manual-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      name,
+      date,
+      sport,
+      sport_type: sport === 'walk' ? 'Walk' : 'Run',
+      distance_m: Math.round(miles * 1609.344),
+      distance_miles: +miles.toFixed(2),
+      moving_time: minutes * 60,
+      elapsed_time: minutes * 60,
+      elevation_gain_ft: elevationFt,
+      is_race: false,
+      kudos: 0,
+      strava_url: '',
+    };
+
+    const activities = [entry, ...(prevLog.activities || [])]
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+      .slice(0, 2500);
+    const nowIso = new Date().toISOString();
+
+    await logRef.set({
+      ...prevLog,
+      activities,
+      syncedAt: nowIso,
+      updatedAt: nowIso,
+    });
+
+    const summary = computeProfileSummary(activities, profile.timezone);
+    await db.collection('profiles').doc(handle).set(
+      { ...summary, lastSyncedAt: nowIso, updatedAt: nowIso },
+      { merge: true }
+    );
+
+    // Ensure enrolled & update challenge7x7/{uid}
+    const stats = compute7x7Stats(activities);
+    const ref = db.collection('challenge7x7').doc(req.user.uid);
+    const existing = await ref.get();
+    const memberDoc = {
+      challengeId: CHALLENGE_7X7.id,
+      uid: req.user.uid,
+      handle,
+      name: profile.name || handle,
+      basedIn: profile.basedIn || '',
+      isPublic: true,
+      stravaConnected: Boolean(profile.stravaConnected),
+      ...stats,
+      joinedAt: existing.exists ? existing.data().joinedAt || nowIso : nowIso,
+      updatedAt: nowIso,
+    };
+    await ref.set(memberDoc);
+
+    return res.json({ logged: true, entry, member: memberDoc });
+  } catch (err) {
+    console.error('7x7 log error:', err);
+    return res.status(err.status || 500).json({ error: err.message || 'Could not log activity' });
+  }
+});
+
+app.delete('/api/challenges/7x7/leave', requireAuth, async (req, res) => {
+  try {
+    await db.collection('challenge7x7').doc(req.user.uid).delete();
+    return res.json({ left: true });
+  } catch (err) {
+    return res.status(500).json({ error: 'Could not leave challenge' });
   }
 });
 

@@ -30,7 +30,7 @@ export function closeModal() {
   if (root) root.innerHTML = '';
 }
 
-export function openJoinModal({ config, user, onCreated }) {
+export function openJoinModal({ config, user, challengeMode = false, onCreated }) {
   const root = document.getElementById('modal-root');
   const suggestedName = user?.displayName || '';
   const suggestedHandle = slugifyHandle(suggestedName.split(' ')[0] || '');
@@ -40,11 +40,15 @@ export function openJoinModal({ config, user, onCreated }) {
     <div class="modal-backdrop" id="join-backdrop">
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="join-title">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.75rem">
-          <h2 id="join-title" style="font-size:2rem">Join ${esc(config.clubName)}</h2>
+          <h2 id="join-title" style="font-size:2rem">${challengeMode ? 'Join the 7×7 Challenge' : `Join ${esc(config.clubName)}`}</h2>
           <button type="button" class="btn btn-sm btn-quiet" id="join-close">Close</button>
         </div>
         <p style="color:var(--ink-2);font-size:.92rem;margin-bottom:1.2rem">
-          Pick your handle and details. You'll sign in with Google on submit, then connect Strava or import runs in one click.
+          ${
+            challengeMode
+              ? 'Dec 21–27 · 7 miles/day (49 mi total). Pick your name and handle, sign in with Google, and connect Strava next.'
+              : "Pick your handle and details. You'll sign in with Google on submit, then connect Strava or import runs in one click."
+          }
         </p>
         <form id="join-form">
           <div class="field">
@@ -76,7 +80,7 @@ export function openJoinModal({ config, user, onCreated }) {
             </div>
           </div>
           ${
-            config.inviteRequired
+            config.inviteRequired && !challengeMode
               ? `<div class="field">
                   <label for="j-invite">Crew invite code</label>
                   <input id="j-invite" type="password" required placeholder="Ask your crew admin">
@@ -90,7 +94,15 @@ export function openJoinModal({ config, user, onCreated }) {
           <div id="join-err" style="color:var(--bib);font-size:.86rem;margin-bottom:.8rem" hidden></div>
           <div style="display:flex;gap:.6rem;justify-content:flex-end;margin-top:1rem">
             <button type="button" class="btn btn-quiet" id="join-cancel">Cancel</button>
-            <button type="submit" class="btn btn-primary" id="join-submit">${user ? 'Create My Page' : 'Sign in with Google & Create'}</button>
+            <button type="submit" class="btn btn-primary" id="join-submit">${
+              challengeMode
+                ? user
+                  ? 'Join 7×7 Challenge'
+                  : 'Sign in with Google & Join 7×7'
+                : user
+                  ? 'Create My Page'
+                  : 'Sign in with Google & Create'
+            }</button>
           </div>
         </form>
       </div>
@@ -139,7 +151,7 @@ export function openJoinModal({ config, user, onCreated }) {
     }
 
     submitBtn.disabled = true;
-    submitBtn.textContent = 'Creating page…';
+    submitBtn.textContent = challengeMode ? 'Joining 7×7…' : 'Creating page…';
     try {
       let currentUser = auth.currentUser;
       if (!currentUser) {
@@ -147,10 +159,14 @@ export function openJoinModal({ config, user, onCreated }) {
         if (!currentUser) return;
       }
 
-      // 1. Verify optional invite code and bind the single approved handle on server
+      // 1. Verify optional invite code (bypassed when joining via /7x7 link) and bind approved handle
       await apiFetch('/api/onboarding/verify-invite', {
         method: 'POST',
-        body: JSON.stringify({ code: inviteCode, handle }),
+        body: JSON.stringify({
+          code: inviteCode,
+          handle,
+          challengeId: challengeMode ? 'dec-2026-7x7' : '',
+        }),
       });
 
       // 2. Check handle availability
@@ -158,59 +174,186 @@ export function openJoinModal({ config, user, onCreated }) {
       let existing;
       try {
         existing = await getDoc(profRef);
-      } catch (err) {
-        // Permission denied means a private profile already owns this handle
+      } catch {
         existing = { exists: () => true };
       }
-      if (existing.exists()) {
+
+      let profileToUse;
+      if (existing.exists() && existing.data?.()?.ownerId === currentUser.uid) {
+        profileToUse = existing.data();
+      } else if (existing.exists()) {
         throw new Error(`Handle @${handle} is already taken. Try another one.`);
+      } else {
+        const nowIso = new Date().toISOString();
+        profileToUse = {
+          handle,
+          ownerId: currentUser.uid,
+          name,
+          basedIn,
+          runningSince: Number.isInteger(runningSince) ? runningSince : null,
+          stravaProfileUrl: '',
+          timezone: defaultTz,
+          units: units === 'metric' ? 'metric' : 'imperial',
+          sports: [],
+          showHeartRate: true,
+          maxHr: 190,
+          onlyPublicActivities: false,
+          isPublic,
+          stravaConnected: false,
+          stravaAthleteId: null,
+          heroPhotoUrl: '',
+          weeklyMiles: 0,
+          weeklyRuns: 0,
+          ytdMiles: 0,
+          totalActivities: 0,
+          latestActivityName: '',
+          latestActivityDate: '',
+          latestActivityMiles: 0,
+          lastSyncedAt: null,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+
+        try {
+          await setDoc(profRef, profileToUse);
+        } catch (err) {
+          handleFirestoreError(err, OperationType.CREATE, `profiles/${handle}`);
+        }
       }
 
-      // 3. Create profile doc via Firestore Web SDK
-      const nowIso = new Date().toISOString();
-      const newProfile = {
-        handle,
-        ownerId: currentUser.uid,
-        name,
-        basedIn,
-        runningSince: Number.isInteger(runningSince) ? runningSince : null,
-        stravaProfileUrl: '',
-        timezone: defaultTz,
-        units: units === 'metric' ? 'metric' : 'imperial',
-        sports: [],
-        showHeartRate: true,
-        maxHr: 190,
-        onlyPublicActivities: false,
-        isPublic,
-        stravaConnected: false,
-        stravaAthleteId: null,
-        heroPhotoUrl: '',
-        weeklyMiles: 0,
-        weeklyRuns: 0,
-        ytdMiles: 0,
-        totalActivities: 0,
-        latestActivityName: '',
-        latestActivityDate: '',
-        latestActivityMiles: 0,
-        lastSyncedAt: null,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
-
-      try {
-        await setDoc(profRef, newProfile);
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `profiles/${handle}`);
+      if (challengeMode) {
+        await apiFetch('/api/challenges/7x7/join', {
+          method: 'POST',
+          body: JSON.stringify({ handle: profileToUse.handle }),
+        });
       }
 
       closeModal();
-      showToast(`Welcome to ${esc(config.clubName)}, ${esc(name)}! Now connect Strava or load runs.`, 'good');
-      await onCreated(newProfile);
+      showToast(
+        challengeMode
+          ? `You're in the 7×7 Challenge, ${esc(profileToUse.name)}! Connect Strava or log your miles.`
+          : `Welcome to ${esc(config.clubName)}, ${esc(profileToUse.name)}! Now connect Strava or load runs.`,
+        'good'
+      );
+      await onCreated(profileToUse);
     } catch (err) {
       errEl.textContent = err.message || 'Could not create profile.';
       errEl.hidden = false;
       submitBtn.disabled = false;
-      submitBtn.textContent = 'Create My Page';
+      submitBtn.textContent = challengeMode ? 'Join 7×7 Challenge' : 'Create My Page';
+    }
+  });
+}
+
+export function openChallengeLogModal({ units, onLogged }) {
+  const root = document.getElementById('modal-root');
+  const isMetric = units === 'metric';
+  const today = new Date().toISOString().slice(0, 10);
+  const defaultDate =
+    today >= '2026-12-21' && today <= '2026-12-27' ? today : '2026-12-21';
+
+  root.innerHTML = `
+    <div class="modal-backdrop" id="clog-backdrop">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="clog-title">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.75rem">
+          <h2 id="clog-title" style="font-size:2rem">Log a 7×7 Run or Walk</h2>
+          <button type="button" class="btn btn-sm btn-quiet" id="clog-close">Close</button>
+        </div>
+        <p style="color:var(--ink-2);font-size:.9rem;margin-bottom:1.1rem">
+          Connected Strava activities sync automatically. Use this anytime to manually check in a walk or run between Dec 21 and Dec 27.
+        </p>
+        <form id="clog-form">
+          <div class="field-row">
+            <div class="field">
+              <label for="cl-date">Challenge Day</label>
+              <select id="cl-date" required>
+                <option value="2026-12-21" ${defaultDate === '2026-12-21' ? 'selected' : ''}>Mon, Dec 21 (Day 1)</option>
+                <option value="2026-12-22" ${defaultDate === '2026-12-22' ? 'selected' : ''}>Tue, Dec 22 (Day 2)</option>
+                <option value="2026-12-23" ${defaultDate === '2026-12-23' ? 'selected' : ''}>Wed, Dec 23 (Day 3)</option>
+                <option value="2026-12-24" ${defaultDate === '2026-12-24' ? 'selected' : ''}>Thu, Dec 24 (Day 4)</option>
+                <option value="2026-12-25" ${defaultDate === '2026-12-25' ? 'selected' : ''}>Fri, Dec 25 (Day 5)</option>
+                <option value="2026-12-26" ${defaultDate === '2026-12-26' ? 'selected' : ''}>Sat, Dec 26 (Day 6)</option>
+                <option value="2026-12-27" ${defaultDate === '2026-12-27' ? 'selected' : ''}>Sun, Dec 27 (Day 7)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="cl-sport">Activity Type</label>
+              <select id="cl-sport">
+                <option value="run">Run</option>
+                <option value="walk">Walk / Hike</option>
+              </select>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="cl-dist">Distance (${isMetric ? 'km' : 'miles'})</label>
+              <input id="cl-dist" type="number" step="0.1" min="0.1" max="80" required value="${isMetric ? '11.3' : '7.0'}">
+            </div>
+            <div class="field">
+              <label for="cl-min">Duration (minutes)</label>
+              <input id="cl-min" type="number" min="1" max="1440" placeholder="65">
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="cl-name">Title (optional)</label>
+              <input id="cl-name" type="text" maxlength="120" placeholder="Morning 7x7 Loop">
+            </div>
+            <div class="field">
+              <label for="cl-elev">Elevation (${isMetric ? 'm' : 'ft'}, optional)</label>
+              <input id="cl-elev" type="number" min="0" max="30000" placeholder="250">
+            </div>
+          </div>
+          <div id="clog-err" style="color:var(--bib);font-size:.86rem;margin-bottom:.8rem" hidden></div>
+          <div style="display:flex;gap:.6rem;justify-content:flex-end;margin-top:1rem">
+            <button type="button" class="btn btn-quiet" id="clog-cancel">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="clog-submit">Save Check-In</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  `;
+
+  const close = () => closeModal();
+  root.querySelector('#clog-close').onclick = close;
+  root.querySelector('#clog-cancel').onclick = close;
+  root.querySelector('#clog-backdrop').onclick = (e) => {
+    if (e.target.id === 'clog-backdrop') close();
+  };
+
+  root.querySelector('#clog-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = root.querySelector('#clog-submit');
+    const errEl = root.querySelector('#clog-err');
+    errEl.hidden = true;
+
+    const rawDist = parseFloat(root.querySelector('#cl-dist').value);
+    const miles = isMetric ? rawDist / 1.609344 : rawDist;
+    const rawElev = parseFloat(root.querySelector('#cl-elev').value) || 0;
+    const elevationFt = isMetric ? Math.round(rawElev * 3.28084) : Math.round(rawElev);
+
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
+    try {
+      await apiFetch('/api/challenges/7x7/log', {
+        method: 'POST',
+        body: JSON.stringify({
+          date: root.querySelector('#cl-date').value,
+          sport: root.querySelector('#cl-sport').value,
+          miles: +miles.toFixed(2),
+          minutes: parseInt(root.querySelector('#cl-min').value, 10) || undefined,
+          elevationFt,
+          name: root.querySelector('#cl-name').value.trim(),
+        }),
+      });
+      closeModal();
+      showToast('Check-in logged on the 7×7 board!', 'good');
+      await onLogged();
+    } catch (err) {
+      errEl.textContent = err.message || 'Could not log activity.';
+      errEl.hidden = false;
+      btn.disabled = false;
+      btn.textContent = 'Save Check-In';
     }
   });
 }

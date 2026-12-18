@@ -82,6 +82,15 @@ export function renderCrewView(root, state) {
             <div class="crew-kpi"><dt>upcoming races</dt><dd>${num(crewRaces.length)}</dd></div>
           </dl>
         </div>
+
+        <a href="/7x7" class="chal-banner" data-link>
+          <div class="chal-banner-left">
+            <span class="chal-status upcoming">Dec 21 – 27 · Featured Challenge</span>
+            <h3>The 7×7 Challenge — 7 Miles a Day for 7 Days (49 mi)</h3>
+            <p>Track daily check-ins, streaks, and total group miles together. Runs &amp; walks count.${state.challengeCount ? ` <strong>${state.challengeCount} ${state.challengeCount === 1 ? 'person' : 'people'}</strong> already in.` : ''}</p>
+          </div>
+          <span class="btn btn-primary">Open 7×7 Dashboard →</span>
+        </a>
       </div>
     </div>
 
