@@ -30,6 +30,7 @@ import {
 const state = {
   config: { clubName: 'Run Club', inviteRequired: false, stravaConfigured: false },
   user: null,
+  isAdmin: false,
   myProfile: null,
   units: 'imperial',
   route: { kind: 'crew', handle: null },
@@ -284,6 +285,29 @@ async function renderProfile(handle) {
     editBtn.hidden = !isOwner;
     editBtn.onclick = () => openEditor('profile');
 
+    const adminDelBtn = document.getElementById('btn-admin-delete');
+    if (adminDelBtn) {
+      adminDelBtn.hidden = !(state.isAdmin && !isOwner);
+      adminDelBtn.onclick = async () => {
+        if (!window.confirm(`Remove /@${profile.handle} (${profile.name}) and all their challenge/profile records? They can sign up fresh with Strava afterward.`)) {
+          return;
+        }
+        adminDelBtn.disabled = true;
+        adminDelBtn.textContent = 'Removing…';
+        try {
+          await apiFetch(`/api/admin/profiles/${encodeURIComponent(profile.handle)}`, {
+            method: 'DELETE',
+          });
+          showToast(`Removed /@${esc(profile.handle)}. They can now sign up fresh with Strava.`, 'good');
+          navigate('/');
+        } catch (err) {
+          showToast(esc(err.message), 'bad');
+          adminDelBtn.disabled = false;
+          adminDelBtn.textContent = 'Remove Runner';
+        }
+      };
+    }
+
     syncBtn.hidden = !(isOwner && profile.stravaConnected);
     syncBtn.onclick = async () => {
       syncBtn.disabled = true;
@@ -327,6 +351,8 @@ function renderSamplePreview() {
   badgeEl.textContent = 'Sample Preview';
   document.getElementById('btn-sync-now').hidden = true;
   document.getElementById('btn-edit-profile').hidden = true;
+  const adminDelBtn = document.getElementById('btn-admin-delete');
+  if (adminDelBtn) adminDelBtn.hidden = true;
   document.getElementById('btn-share-profile').onclick = () => showToast('Create your own page to get a shareable link!');
 
   const sample = buildSamplePreviewData();
@@ -549,13 +575,20 @@ async function boot() {
     state.user = user;
     if (user) {
       try {
-        state.myProfile = await fetchMyProfile(user.uid);
+        const [prof, me] = await Promise.all([
+          fetchMyProfile(user.uid).catch(() => null),
+          apiFetch('/api/me').catch(() => ({ isAdmin: false })),
+        ]);
+        state.myProfile = prof;
+        state.isAdmin = Boolean(me?.isAdmin);
         if (state.myProfile?.units) state.units = state.myProfile.units;
       } catch {
         state.myProfile = null;
+        state.isAdmin = false;
       }
     } else {
       state.myProfile = null;
+      state.isAdmin = false;
     }
     updateNavUI();
     if (!firstAuthResolved) {

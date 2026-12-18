@@ -37,7 +37,25 @@ const db = getAdminFirestore(adminApp, firebaseConfig.firestoreDatabaseId);
 
 const CLUB_NAME = (process.env.CLUB_NAME || 'Run Club').trim();
 const CLUB_INVITE_CODE = (process.env.CLUB_INVITE_CODE || '').trim();
+const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'shubpate@gmail.com').trim().toLowerCase();
 const HANDLE_RE = /^[a-z0-9][a-z0-9_-]{1,29}$/;
+
+async function isClubAdmin(decodedToken) {
+  if (!decodedToken) return false;
+  if (
+    decodedToken.email &&
+    decodedToken.email.toLowerCase() === ADMIN_EMAIL &&
+    decodedToken.email_verified === true
+  ) {
+    return true;
+  }
+  try {
+    const rec = await adminAuth.getUser(decodedToken.uid);
+    return Boolean(rec.email && rec.email.toLowerCase() === ADMIN_EMAIL && rec.emailVerified === true);
+  } catch {
+    return false;
+  }
+}
 
 const app = express();
 app.set('trust proxy', true);
@@ -94,6 +112,56 @@ app.get('/api/config', (_req, res) => {
     inviteRequired: Boolean(CLUB_INVITE_CODE),
     stravaConfigured: isStravaConfigured(),
   });
+});
+
+app.get('/api/me', requireAuth, async (req, res) => {
+  const admin = await isClubAdmin(req.user);
+  return res.json({ uid: req.user.uid, isAdmin: admin });
+});
+
+// ─── Admin: Cascading Delete of a Runner Profile ─────────────
+app.delete('/api/admin/profiles/:handle', requireAuth, async (req, res) => {
+  try {
+    if (!(await isClubAdmin(req.user))) {
+      return res.status(403).json({ error: 'Admin access required.' });
+    }
+    const handle = String(req.params.handle || '').trim().toLowerCase();
+    if (!HANDLE_RE.test(handle)) {
+      return res.status(400).json({ error: 'Invalid handle.' });
+    }
+    const profRef = db.collection('profiles').doc(handle);
+    const profSnap = await profRef.get();
+    if (!profSnap.exists) {
+      return res.status(404).json({ error: `Profile @${handle} not found.` });
+    }
+    const profile = profSnap.data();
+    const uid = profile.ownerId;
+
+    // Cascade delete all associated documents cleanly
+    const [racesSnap, photosSnap] = await Promise.all([
+      db.collection('races').where('handle', '==', handle).get(),
+      db.collection('photos').where('handle', '==', handle).get(),
+    ]);
+
+    const deletes = [
+      profRef.delete(),
+      db.collection('activityLogs').doc(handle).delete().catch(() => {}),
+      ...racesSnap.docs.map((d) => d.ref.delete()),
+      ...photosSnap.docs.map((d) => d.ref.delete()),
+    ];
+    if (uid) {
+      deletes.push(
+        db.collection('challenge7x7').doc(uid).delete().catch(() => {}),
+        db.collection('approvedMembers').doc(uid).delete().catch(() => {}),
+        db.collection('stravaTokens').doc(uid).delete().catch(() => {})
+      );
+    }
+    await Promise.all(deletes);
+    return res.json({ deleted: true, handle });
+  } catch (err) {
+    console.error('admin delete profile error:', err);
+    return res.status(500).json({ error: 'Could not delete profile.' });
+  }
 });
 
 // ─── Invite Verification & Member Approval ───────────────────
