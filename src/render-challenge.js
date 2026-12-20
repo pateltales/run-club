@@ -7,6 +7,8 @@ import {
   esc,
   isoLocal,
   num,
+  stravaConnectButtonHTML,
+  viewOnStravaHTML,
 } from './utils.js';
 
 export const CHALLENGE_DATES = [
@@ -195,13 +197,13 @@ export function renderChallengeView(root, ctx) {
               ${
                 !myEntry
                   ? !user && config.stravaConfigured
-                    ? `<a href="/api/strava/login?returnTo=%2F7x7" class="btn btn-strava" id="chal-strava-join-btn">Join with Strava</a>
+                    ? `${stravaConnectButtonHTML({ href: '/api/strava/login?returnTo=%2F7x7', id: 'chal-strava-join-btn' })}
                        <button type="button" class="btn btn-quiet" id="chal-join-btn">No Strava? Join manually</button>`
                     : `<button type="button" class="btn btn-primary" id="chal-join-btn">${myProfile ? 'Join 7×7 Challenge (1 Click)' : 'Join the 7×7 Challenge'}</button>`
                   : `
                     ${
                       !myEntry.stravaConnected
-                        ? `<button type="button" class="btn btn-strava" id="chal-strava-btn">${config.stravaConfigured ? 'Connect Strava for Auto-Sync' : 'Connect Strava'}</button>`
+                        ? stravaConnectButtonHTML({ id: 'chal-strava-btn', disabled: !config.stravaConfigured })
                         : `<button type="button" class="btn btn-strava" id="chal-sync-btn">Sync Strava Now</button>`
                     }
                     <button type="button" class="btn btn-primary" id="chal-log-btn">+ Log Run / Walk</button>
@@ -291,11 +293,11 @@ export function renderChallengeView(root, ctx) {
           participantCount === 0
             ? `<div class="empty-card">
                 <h3>Be the first on the 7×7 board</h3>
-                <p>Click <strong>Join with Strava</strong> to hop in with one click, then send this <code>/7x7</code> link to your running group.</p>
+                <p>Click <strong>Connect with Strava</strong> to hop in with one click, then send this <code>/7x7</code> link to your running group.</p>
                 <div class="crew-cta-row" style="justify-content:center">
                   ${
                     !user && config.stravaConfigured
-                      ? `<a href="/api/strava/login?returnTo=%2F7x7" class="btn btn-strava">Join with Strava</a>`
+                      ? stravaConnectButtonHTML({ href: '/api/strava/login?returnTo=%2F7x7' })
                       : `<button type="button" class="btn btn-primary" id="chal-empty-join">Join the 7×7 Challenge</button>`
                   }
                   <button type="button" class="btn btn-quiet" id="chal-empty-sample">Preview Sample Board</button>
@@ -426,8 +428,9 @@ export function renderChallengeView(root, ctx) {
           }
 
           const tipLines = (cell.activities || []).map(
-            (a) => `${esc(a.name)} (${convertMiles(a.miles, units).toFixed(1)} ${uShort})`
+            (a) => `${esc(a.name)} (${convertMiles(a.miles, units).toFixed(1)} ${uShort})${a.url ? ' · View on Strava' : ''}`
           );
+          const firstStravaUrl = (cell.activities || []).find((a) => a.url && /^https:\/\/(www\.)?strava\.com\/activities\/\d+/i.test(a.url))?.url || '';
           const tipSummary = cell.completed
             ? `Goal met! ${distVal.toFixed(1)} ${uShort}`
             : cell.miles > 0
@@ -437,11 +440,13 @@ export function renderChallengeView(root, ctx) {
                 : 'No run/walk logged yet';
           const tipHtml = `<span class="t-date">${d.dow} Dec ${d.day} · ${esc(m.name || m.handle)}</span><br><strong>${tipSummary}</strong>${tipLines.length ? '<br>' + tipLines.join('<br>') : ''}`;
 
+          const pillInner = `<span>${label}</span>${!cell.completed && cell.miles > 0 ? `<i class="partial-bar" style="width:${fillPct}%"></i>` : ''}`;
           return `<td class="col-day${isToday ? ' today' : ''}">
-            <div class="${cls}" data-tip="${esc(tipHtml)}">
-              <span>${label}</span>
-              ${!cell.completed && cell.miles > 0 ? `<i class="partial-bar" style="width:${fillPct}%"></i>` : ''}
-            </div>
+            ${
+              firstStravaUrl
+                ? `<a class="${cls}" href="${esc(firstStravaUrl)}" target="_blank" rel="noopener" style="text-decoration:none" title="View on Strava" data-tip="${esc(tipHtml)}">${pillInner}</a>`
+                : `<div class="${cls}" data-tip="${esc(tipHtml)}">${pillInner}</div>`
+            }
           </td>`;
         }).join('');
 

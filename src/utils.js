@@ -526,3 +526,26 @@ export function buildSamplePreviewData() {
     photos: [],
   };
 }
+
+const STRAVA_MARK_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.387 17.944l-2.089-4.116h-3.065L15.387 24l5.15-10.172h-3.066m-7.008-5.599l2.836 5.598h4.172L10.463 0l-7 13.828h4.169"/></svg>';
+
+export function stravaConnectButtonHTML({ href = '', id = '', compact = false, disabled = false } = {}) {
+  const cls = `btn-connect-strava${compact ? ' compact' : ''}`;
+  const idAttr = id ? ` id="${esc(id)}"` : '';
+  const inner = `${STRAVA_MARK_SVG}<span>Connect with <span class="strava-word">STRAVA</span></span>`;
+  if (href) {
+    return `<a href="${esc(href)}" class="${cls}"${idAttr}>${inner}</a>`;
+  }
+  return `<button type="button" class="${cls}"${idAttr}${disabled ? ' disabled' : ''}>${inner}</button>`;
+}
+
+export function isStravaActivityUrl(u) {
+  const s = safeUrl(u);
+  return /^https:\/\/(www\.)?strava\.com\/activities\/\d+/i.test(s);
+}
+
+export function viewOnStravaHTML(url) {
+  if (!isStravaActivityUrl(url)) return '';
+  return `<a class="strava-view-link" href="${esc(safeUrl(url))}" target="_blank" rel="noopener">View on Strava</a>`;
+}

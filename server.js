@@ -550,7 +550,61 @@ app.post('/api/strava/webhook', (req, res) => {
   res.status(200).json({ received: true });
 
   const evt = req.body || {};
-  if (evt.object_type !== 'activity' || !evt.owner_id || !evt.object_id) return;
+  if (!evt.owner_id) return;
+
+  // Handle athlete deauthorization events required by Strava API Agreement
+  if (evt.object_type === 'athlete' && String(evt.updates?.authorized) === 'false') {
+    (async () => {
+      try {
+        const snap = await db
+          .collection('stravaTokens')
+          .where('athleteId', '==', Number(evt.owner_id))
+          .limit(1)
+          .get();
+        if (snap.empty) return;
+        const tokenDoc = snap.docs[0].data();
+        const nowIso = new Date().toISOString();
+        const profRef = db.collection('profiles').doc(tokenDoc.handle);
+        const profSnap = await profRef.get();
+
+        await Promise.all([
+          db.collection('stravaTokens').doc(tokenDoc.uid).delete().catch(() => {}),
+          db.collection('activityLogs').doc(tokenDoc.handle).delete().catch(() => {}),
+          profSnap.exists
+            ? profRef.set(
+                {
+                  stravaConnected: false,
+                  weeklyMiles: 0,
+                  weeklyRuns: 0,
+                  ytdMiles: 0,
+                  totalActivities: 0,
+                  latestActivityName: '',
+                  latestActivityDate: '',
+                  latestActivityMiles: 0,
+                  lastSyncedAt: null,
+                  updatedAt: nowIso,
+                },
+                { merge: true }
+              )
+            : Promise.resolve(),
+        ]);
+
+        if (profSnap.exists) {
+          await syncChallengeMemberIfEnrolled(
+            db,
+            tokenDoc.uid,
+            { ...profSnap.data(), stravaConnected: false },
+            []
+          );
+        }
+      } catch (err) {
+        console.error('webhook deauthorize error:', err);
+      }
+    })();
+    return;
+  }
+
+  if (evt.object_type !== 'activity' || !evt.object_id) return;
 
   (async () => {
     try {

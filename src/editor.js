@@ -21,6 +21,7 @@ import {
   esc,
   showToast,
   slugifyHandle,
+  stravaConnectButtonHTML,
 } from './utils.js';
 
 const HANDLE_RE = /^[a-z0-9][a-z0-9_-]{1,29}$/;
@@ -427,7 +428,7 @@ export function openEditorDrawer({ tab = 'profile', profile, races, photos, conf
                   ? 'Link your Strava account in one click. Only public/follower activities are read; GPS maps and private runs are never imported.'
                   : 'Strava OAuth credentials (<code>STRAVA_CLIENT_ID</code> &amp; <code>STRAVA_CLIENT_SECRET</code>) are not configured on this deployment yet. You can still import a Strava CSV or load sample runs below right now.'
               }</p>
-               <button type="button" class="btn btn-strava" id="ed-connect-strava" ${config.stravaConfigured ? '' : 'disabled'}>Connect with Strava</button>`
+               ${stravaConnectButtonHTML({ id: 'ed-connect-strava', disabled: !config.stravaConfigured })}`
         }
       </div>
 

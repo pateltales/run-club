@@ -768,3 +768,36 @@ footer a { color:var(--ink); font-weight:600; text-underline-offset:3px; }
   .chal-hero-top { grid-template-columns:1fr; }
   .chal-days-strip { grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); }
 }
+
+/* ═══ STRAVA BRAND GUIDELINES COMPLIANCE ═══════════════════ */
+.btn-connect-strava {
+  display:inline-flex; align-items:center; justify-content:center; gap:.55rem;
+  height:48px; padding:0 1.25rem; border-radius:4px; border:0;
+  background:#FC5200; color:#FFFFFF; text-decoration:none; cursor:pointer;
+  font:700 .95rem/1 'Libre Franklin', -apple-system, BlinkMacSystemFont, sans-serif;
+  letter-spacing:.01em; white-space:nowrap;
+  box-shadow:0 1px 3px rgba(0,0,0,.35);
+}
+.btn-connect-strava:hover:not(:disabled) { background:#E34900; color:#FFFFFF; }
+.btn-connect-strava:disabled { opacity:.55; cursor:progress; }
+.btn-connect-strava svg { width:18px; height:18px; flex-shrink:0; fill:currentColor; }
+.btn-connect-strava .strava-word { font-weight:800; letter-spacing:.04em; }
+.btn-connect-strava.compact { height:34px; padding:0 .85rem; font-size:.8rem; gap:.4rem; }
+.btn-connect-strava.compact svg { width:14px; height:14px; }
+
+.strava-view-link {
+  color:#FC5200 !important; font-weight:700 !important;
+  text-decoration:underline !important; text-underline-offset:3px;
+  font-size:.82em; white-space:nowrap; margin-left:.45rem;
+}
+.strava-view-link:hover { color:#FF7333 !important; }
+.bib .strava-view-link { font-size:.84rem; margin-left:.35rem; }
+
+.footer-strava { display:inline-flex; align-items:center; gap:.55rem; flex-wrap:wrap; }
+.powered-by-strava {
+  display:inline-flex; align-items:baseline; gap:.3rem;
+  font-family:'Libre Franklin', Arial, sans-serif; line-height:1;
+}
+.powered-by-strava .pbs-lbl { font-size:.68rem; font-weight:600; letter-spacing:.08em; color:var(--ink-2); }
+.powered-by-strava .pbs-word { font-size:.82rem; font-weight:800; letter-spacing:.08em; color:#FC5200; }
+.footer-sep { color:var(--ink-3); }

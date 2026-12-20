@@ -9,6 +9,7 @@ import {
   num,
   raceDay,
   safeUrl,
+  stravaConnectButtonHTML,
   zonedISO,
 } from './utils.js';
 
@@ -71,7 +72,7 @@ export function renderCrewView(root, state) {
                 myProfile
                   ? `<a href="/@${esc(myProfile.handle)}" class="btn btn-primary" data-link>Open My Page (/@${esc(myProfile.handle)})</a>`
                   : !user && state.stravaConfigured
-                    ? `<a href="/api/strava/login?returnTo=%2F7x7" class="btn btn-strava">Join 7×7 with Strava</a>
+                    ? `${stravaConnectButtonHTML({ href: '/api/strava/login?returnTo=%2F7x7' })}
                        <button type="button" class="btn btn-quiet" id="hero-join-btn">Join Crew Manually</button>`
                     : `<button type="button" class="btn btn-primary" id="hero-join-btn">${user ? 'Create My Runner Page' : 'Join the Crew'}</button>`
               }

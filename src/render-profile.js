@@ -20,6 +20,7 @@ import {
   num,
   raceDay,
   safeUrl,
+  viewOnStravaHTML,
   yr,
   zonedISO,
 } from './utils.js';
@@ -462,11 +463,8 @@ export function renderProfileView(root, ctx) {
         (new Date(`${isoLocal(new Date())}T00:00:00`) - new Date(`${last.date}T00:00:00`)) / 864e5
       );
       const ago = days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
-      const linkUrl = safeUrl(last.strava_url);
-      const nameHtml = linkUrl
-        ? `<a href="${esc(linkUrl)}" target="_blank" rel="noopener">${esc(last.name)}</a>`
-        : `<strong>${esc(last.name)}</strong>`;
-      latestEl.innerHTML = `Latest ${sp.noun}: ${nameHtml}, ${amountShort(amountOf(last), sp)}, ${ago}`;
+      const stravaLink = viewOnStravaHTML(last.strava_url);
+      latestEl.innerHTML = `Latest ${sp.noun}: <strong>${esc(last.name)}</strong>, ${amountShort(amountOf(last), sp)}, ${ago}${stravaLink}`;
       latestEl.hidden = false;
     } else {
       latestEl.hidden = true;
@@ -519,10 +517,7 @@ export function renderProfileView(root, ctx) {
       numTxt = '✓';
       unit = 'Finished';
       if (res) {
-        const resUrl = safeUrl(res.strava_url);
-        clock = resUrl
-          ? `<a href="${esc(resUrl)}" target="_blank" rel="noopener">${esc(hms(res.elapsed_time || res.moving_time))} on Strava</a>`
-          : esc(hms(res.elapsed_time || res.moving_time));
+        clock = `${esc(hms(res.elapsed_time || res.moving_time))}${viewOnStravaHTML(res.strava_url)}`;
       }
     }
     const c = r.course;
@@ -665,10 +660,7 @@ export function renderProfileView(root, ctx) {
       .join('');
 
     const li = (k, v) => `<li><span class="k">${k}</span><span class="val">${v}</span></li>`;
-    const link = (r) => {
-      const u = safeUrl(r.strava_url);
-      return u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(r.name)}</a>` : esc(r.name);
-    };
+    const link = (r) => `${esc(r.name)}${viewOnStravaHTML(r.strava_url)}`;
     const rows = [];
     if (list.length) {
       if (byMonth[bestI] > 0) {
@@ -718,10 +710,7 @@ export function renderProfileView(root, ctx) {
             li(
               'Personal bests set',
               `<span class="yr-prs">${yrPrs
-                .map(([k, p]) => {
-                  const u = safeUrl(p.strava_url) || '#';
-                  return `<a href="${esc(u)}" target="_blank" rel="noopener">${labels[k] || esc(k)}<b>${esc(p.time)}</b></a>`;
-                })
+                .map(([k, p]) => `<span>${labels[k] || esc(k)}<b>${esc(p.time)}</b>${viewOnStravaHTML(p.strava_url)}</span>`)
                 .join('')}</span>`
             )
           );
@@ -766,10 +755,7 @@ export function renderProfileView(root, ctx) {
   function renderRecords() {
     const sp = SP();
     const body = root.querySelector('#records-body');
-    const link = (r) => {
-      const u = safeUrl(r.strava_url);
-      return u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(r.name)}</a>` : esc(r.name);
-    };
+    const link = (r) => `${esc(r.name)}${viewOnStravaHTML(r.strava_url)}`;
     if (mode === 'run' && Object.keys(prs).length) {
       root.querySelector('#records-title').textContent = 'Personal bests';
       root.querySelector('#records-note').textContent = 'Fastest stretch of each distance inside any run.';
@@ -779,8 +765,7 @@ export function renderProfileView(root, ctx) {
         .filter((k) => prs[k])
         .map((k) => {
           const pr = prs[k];
-          const u = safeUrl(pr.strava_url);
-          const name = u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(pr.name)}</a>` : esc(pr.name);
+          const name = `${esc(pr.name)}${viewOnStravaHTML(pr.strava_url)}`;
           return `<tr><td class="r-dist">${labels[k]}</td><td class="r-time">${esc(pr.time)}</td><td class="r-date">${fmtDate(pr.date)}</td><td class="r-name">${name}</td></tr>`;
         })
         .join('');
@@ -1435,10 +1420,7 @@ export function renderProfileView(root, ctx) {
     root.querySelector('#t-body').innerHTML =
       slice
         .map((r) => {
-          const u = safeUrl(r.strava_url);
-          const nameCell = u
-            ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(r.name)}</a>`
-            : esc(r.name);
+          const nameCell = `${esc(r.name)}${viewOnStravaHTML(r.strava_url)}`;
           const ev = elevOf(r, units);
           return `<tr class="${r.is_race ? 'race' : ''}">
             <td class="c-date">${fmtDate(r.date)}</td>
