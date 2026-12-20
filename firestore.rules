@@ -8,7 +8,8 @@ rules_version = '2';
 //   showHeartRate (bool), maxHr (int, 120..230), onlyPublicActivities (bool), isPublic (bool),
 //   heroPhotoUrl (string, data:image/(webp|jpeg|png);base64,... <=260000 or ''),
 //   server-managed stats/connection fields (immutable from client, safe defaults on create):
-//   stravaConnected (bool), stravaAthleteId (int|null), weeklyMiles (number), weeklyRuns (int),
+//   stravaConnected (bool), stravaAthleteId (int|null), stravaAvatarUrl (optional string, https:// <=500 or ''),
+//   weeklyMiles (number), weeklyRuns (int),
 //   ytdMiles (number), totalActivities (int), latestActivityName (string, <=140),
 //   latestActivityDate (string, <=20), latestActivityMiles (number), lastSyncedAt (string|null, <=40),
 //   createdAt (string, immutable, <=40), updatedAt (string, <=40).
@@ -95,7 +96,7 @@ service cloud.firestore {
     }
 
     function isValidProfile(data) {
-      let allowed = [
+      let required = [
         'handle', 'ownerId', 'name', 'basedIn', 'runningSince', 'stravaProfileUrl',
         'timezone', 'units', 'sports', 'showHeartRate', 'maxHr', 'onlyPublicActivities',
         'isPublic', 'stravaConnected', 'stravaAthleteId', 'heroPhotoUrl',
@@ -103,8 +104,16 @@ service cloud.firestore {
         'latestActivityName', 'latestActivityDate', 'latestActivityMiles',
         'lastSyncedAt', 'createdAt', 'updatedAt'
       ];
+      let allowed = [
+        'handle', 'ownerId', 'name', 'basedIn', 'runningSince', 'stravaProfileUrl',
+        'timezone', 'units', 'sports', 'showHeartRate', 'maxHr', 'onlyPublicActivities',
+        'isPublic', 'stravaConnected', 'stravaAthleteId', 'stravaAvatarUrl', 'heroPhotoUrl',
+        'weeklyMiles', 'weeklyRuns', 'ytdMiles', 'totalActivities',
+        'latestActivityName', 'latestActivityDate', 'latestActivityMiles',
+        'lastSyncedAt', 'createdAt', 'updatedAt'
+      ];
       let validSports = ['run', 'ride', 'swim', 'walk', 'snow', 'water', 'workout'];
-      return hasRequiredFields(data, allowed)
+      return hasRequiredFields(data, required)
         && hasOnlyAllowedFields(data, allowed)
         && isValidHandle(data.handle)
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
@@ -121,6 +130,7 @@ service cloud.firestore {
         && data.isPublic is bool
         && data.stravaConnected is bool
         && (data.stravaAthleteId == null || data.stravaAthleteId is int)
+        && (!('stravaAvatarUrl' in data) || data.stravaAvatarUrl == '' || (data.stravaAvatarUrl is string && data.stravaAvatarUrl.size() <= 500 && data.stravaAvatarUrl.matches('^https://.*')))
         && (data.heroPhotoUrl == '' || isValidImageDataUrl(data.heroPhotoUrl))
         && data.weeklyMiles is number && data.weeklyMiles >= 0
         && data.weeklyRuns is int && data.weeklyRuns >= 0
@@ -137,6 +147,7 @@ service cloud.firestore {
     function hasSafeInitialProfileStats(data) {
       return data.stravaConnected == false
         && data.stravaAthleteId == null
+        && data.get('stravaAvatarUrl', '') == ''
         && data.weeklyMiles == 0
         && data.weeklyRuns == 0
         && data.ytdMiles == 0
@@ -207,7 +218,7 @@ service cloud.firestore {
         && isValidProfile(request.resource.data)
         && areImmutableFieldsUnchanged([
           'handle', 'ownerId', 'createdAt',
-          'stravaConnected', 'stravaAthleteId',
+          'stravaConnected', 'stravaAthleteId', 'stravaAvatarUrl',
           'weeklyMiles', 'weeklyRuns', 'ytdMiles', 'totalActivities',
           'latestActivityName', 'latestActivityDate', 'latestActivityMiles',
           'lastSyncedAt'

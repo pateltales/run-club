@@ -9,6 +9,8 @@ import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
 import {
   computeProfileSummary,
   exchangeStravaCode,
+  extractStravaAvatar,
+  fetchStravaAthlete,
   generateDemoActivities,
   getStravaEnv,
   isStravaConfigured,
@@ -161,6 +163,49 @@ app.delete('/api/admin/profiles/:handle', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('admin delete profile error:', err);
     return res.status(500).json({ error: 'Could not delete profile.' });
+  }
+});
+
+// ─── Admin: Backfill Strava Profile Photos for Connected Crew ─
+app.post('/api/admin/refresh-avatars', requireAuth, async (req, res) => {
+  try {
+    if (!(await isClubAdmin(req.user))) {
+      return res.status(403).json({ error: 'Admin access required.' });
+    }
+    const snap = await db.collection('stravaTokens').get();
+    const nowIso = new Date().toISOString();
+    let updated = 0;
+    let failed = 0;
+
+    for (const docSnap of snap.docs) {
+      const tokenDoc = docSnap.data();
+      if (!tokenDoc?.uid || !tokenDoc?.handle) continue;
+      try {
+        const athlete = await fetchStravaAthlete(db, tokenDoc.uid, tokenDoc);
+        const stravaAvatarUrl = extractStravaAvatar(athlete);
+        const profRef = db.collection('profiles').doc(tokenDoc.handle);
+        const chalRef = db.collection('challenge7x7').doc(tokenDoc.uid);
+        const [profSnap, chalSnap] = await Promise.all([profRef.get(), chalRef.get()]);
+
+        const writes = [];
+        if (profSnap.exists) {
+          writes.push(profRef.set({ stravaAvatarUrl, updatedAt: nowIso }, { merge: true }));
+        }
+        if (chalSnap.exists) {
+          writes.push(chalRef.set({ avatarUrl: stravaAvatarUrl, updatedAt: nowIso }, { merge: true }));
+        }
+        await Promise.all(writes);
+        updated += 1;
+      } catch (err) {
+        console.error(`refresh-avatar failed for @${tokenDoc.handle}:`, err.message);
+        failed += 1;
+      }
+    }
+
+    return res.json({ total: snap.size, updated, failed });
+  } catch (err) {
+    console.error('admin refresh-avatars error:', err);
+    return res.status(500).json({ error: 'Could not refresh Strava photos.' });
   }
 });
 
@@ -357,6 +402,7 @@ app.get('/api/strava/callback', async (req, res) => {
     const tok = await exchangeStravaCode(code);
     const athlete = tok.athlete || {};
     const athleteId = Number(athlete.id) || 0;
+    const stravaAvatarUrl = extractStravaAvatar(athlete);
     const nowIso = new Date().toISOString();
 
     let uid;
@@ -415,6 +461,7 @@ app.get('/api/strava/callback', async (req, res) => {
           isPublic: true,
           stravaConnected: true,
           stravaAthleteId: athleteId,
+          stravaAvatarUrl,
           heroPhotoUrl: '',
           weeklyMiles: 0,
           weeklyRuns: 0,
@@ -466,6 +513,7 @@ app.get('/api/strava/callback', async (req, res) => {
         handle,
         name: freshProfile.name || handle,
         basedIn: freshProfile.basedIn || '',
+        avatarUrl: freshProfile.stravaAvatarUrl || stravaAvatarUrl || '',
         isPublic: true,
         stravaConnected: true,
         ...stats,
@@ -574,6 +622,7 @@ app.post('/api/strava/webhook', (req, res) => {
             ? profRef.set(
                 {
                   stravaConnected: false,
+                  stravaAvatarUrl: '',
                   weeklyMiles: 0,
                   weeklyRuns: 0,
                   ytdMiles: 0,
@@ -593,7 +642,7 @@ app.post('/api/strava/webhook', (req, res) => {
           await syncChallengeMemberIfEnrolled(
             db,
             tokenDoc.uid,
-            { ...profSnap.data(), stravaConnected: false },
+            { ...profSnap.data(), stravaConnected: false, stravaAvatarUrl: '' },
             []
           );
         }
@@ -728,6 +777,7 @@ app.post('/api/challenges/7x7/join', requireAuth, async (req, res) => {
       handle,
       name: profile.name || handle,
       basedIn: profile.basedIn || '',
+      avatarUrl: profile.stravaAvatarUrl || '',
       isPublic: true,
       stravaConnected: Boolean(profile.stravaConnected),
       ...stats,
@@ -842,6 +892,7 @@ app.post('/api/challenges/7x7/log', requireAuth, async (req, res) => {
       handle,
       name: profile.name || handle,
       basedIn: profile.basedIn || '',
+      avatarUrl: profile.stravaAvatarUrl || '',
       isPublic: true,
       stravaConnected: Boolean(profile.stravaConnected),
       ...stats,

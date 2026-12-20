@@ -396,11 +396,22 @@ async function renderChallenge() {
       units: state.units,
       user: state.user,
       myProfile: state.myProfile,
+      isAdmin: state.isAdmin,
       config: state.config,
       isSamplePreview: state.challengeSamplePreview,
       onToggleSample: () => {
         state.challengeSamplePreview = !state.challengeSamplePreview;
         renderChallenge();
+      },
+      onAdminRefreshAvatars: async () => {
+        try {
+          showToast('Refreshing Strava profile photos for the crew…');
+          const res = await apiFetch('/api/admin/refresh-avatars', { method: 'POST' });
+          showToast(`Updated Strava photos for ${res.updated}/${res.total} connected runners!`, 'good');
+          await renderChallenge();
+        } catch (err) {
+          showToast(esc(err.message), 'bad');
+        }
       },
       onJoinChallenge: async () => {
         if (state.user && state.myProfile) {

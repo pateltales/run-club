@@ -124,12 +124,13 @@ export function renderCrewView(root, state) {
                   .map((p, i) => {
                     const dist = convertMiles(p.weeklyMiles || 0, units);
                     const pct = Math.max(2, Math.round((dist / maxWeekly) * 100));
-                    const avatar = p.heroPhotoUrl || initialsImage(p.name || p.handle);
+                    const avatar =
+                      p.heroPhotoUrl || safeUrl(p.stravaAvatarUrl) || initialsImage(p.name || p.handle);
                     return `<li>
                       <a class="board-row" href="/@${esc(p.handle)}" data-link>
                         <span class="board-rank">${i + 1}</span>
                         <div class="board-who">
-                          <img class="avatar-sm" src="${esc(avatar)}" alt="">
+                          <img class="avatar-sm" src="${esc(avatar)}" alt="${esc(p.name || p.handle)}" loading="lazy" referrerpolicy="no-referrer" data-fallback-name="${esc(p.name || p.handle)}">
                           <div style="min-width:0">
                             <div class="board-name">${esc(p.name || p.handle)}</div>
                             <div class="board-sub">@${esc(p.handle)}${p.basedIn ? ` · ${esc(p.basedIn)}` : ''}</div>
@@ -215,13 +216,14 @@ export function renderCrewView(root, state) {
               <div class="runner-grid">
                 ${profiles
                   .map((p) => {
-                    const img = p.heroPhotoUrl || initialsImage(p.name || p.handle);
+                    const img =
+                      p.heroPhotoUrl || safeUrl(p.stravaAvatarUrl) || initialsImage(p.name || p.handle);
                     const ytd = convertMiles(p.ytdMiles || 0, units);
                     const wk = convertMiles(p.weeklyMiles || 0, units);
                     const latestDist = convertMiles(p.latestActivityMiles || 0, units);
                     return `<a class="runner-card" href="/@${esc(p.handle)}" data-link>
                       <div class="runner-card-top">
-                        <img class="runner-card-img" src="${esc(img)}" alt="${esc(p.name || p.handle)}">
+                        <img class="runner-card-img" src="${esc(img)}" alt="${esc(p.name || p.handle)}" loading="lazy" referrerpolicy="no-referrer" data-fallback-name="${esc(p.name || p.handle)}">
                         <div style="min-width:0">
                           <h3>${esc(p.name || p.handle)}</h3>
                           <div class="runner-handle">/@${esc(p.handle)}</div>
@@ -254,6 +256,13 @@ export function renderCrewView(root, state) {
   root.querySelector('#empty-join-btn')?.addEventListener('click', onOpenJoin);
   root.querySelector('#hero-preview-btn')?.addEventListener('click', onPreviewSample);
   root.querySelector('#empty-preview-btn')?.addEventListener('click', onPreviewSample);
+  root.querySelectorAll('img[data-fallback-name]').forEach((img) => {
+    img.addEventListener('error', () => {
+      if (img.dataset.fallbackApplied) return;
+      img.dataset.fallbackApplied = '1';
+      img.src = initialsImage(img.dataset.fallbackName || '?');
+    });
+  });
   root.querySelectorAll('a[data-link]').forEach((a) => {
     a.addEventListener('click', (e) => {
       e.preventDefault();

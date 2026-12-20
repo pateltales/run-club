@@ -722,10 +722,20 @@ footer a { color:var(--ink); font-weight:600; text-underline-offset:3px; }
 .chal-matrix td.col-day { text-align:center; width:78px; }
 .chal-matrix td.col-day.today { background:color-mix(in srgb, var(--accent) 6%, transparent); }
 
-.matrix-runner-link { text-decoration:none; display:block; min-width:150px; }
-.matrix-runner-link strong { display:block; font-size:.94rem; color:var(--ink); }
+.matrix-runner-link {
+  text-decoration:none; display:flex; align-items:center; gap:.65rem; min-width:175px;
+}
+.avatar-xs {
+  width:34px; height:34px; border-radius:50%; object-fit:cover; flex-shrink:0;
+  background:var(--paper-2); border:1px solid var(--rule);
+}
+.matrix-runner-info { min-width:0; }
+.matrix-runner-link strong {
+  display:block; font-size:.94rem; color:var(--ink);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
 .matrix-runner-link:hover strong { color:var(--accent); text-decoration:underline; text-underline-offset:3px; }
-.matrix-runner-link span { font-size:.76rem; color:var(--ink-2); }
+.matrix-runner-link span { font-size:.76rem; color:var(--ink-2); display:block; white-space:nowrap; }
 .strava-dot { font-style:normal; color:var(--strava); font-weight:700; }
 
 .day-pill {

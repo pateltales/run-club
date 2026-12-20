@@ -472,11 +472,17 @@ export function renderProfileView(root, ctx) {
 
     const photo = root.querySelector('#hero-photo');
     const sportPhoto = PHOTOS.find((p) => p.sport === mode);
+    photo.referrerPolicy = 'no-referrer';
+    photo.onerror = () => {
+      photo.onerror = null;
+      photo.src = initialsImage(name);
+    };
     photo.src =
       profile.heroPhotoUrl ||
       heroPhotoDoc?.dataUrl ||
       sportPhoto?.dataUrl ||
       PHOTOS[0]?.dataUrl ||
+      safeUrl(profile.stravaAvatarUrl) ||
       initialsImage(name);
     photo.alt = `${name}, ${sp.label.toLowerCase()}`;
   }

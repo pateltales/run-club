@@ -202,6 +202,7 @@ export function openJoinModal({ config, user, challengeMode = false, onCreated }
           isPublic,
           stravaConnected: false,
           stravaAthleteId: null,
+          stravaAvatarUrl: '',
           heroPhotoUrl: '',
           weeklyMiles: 0,
           weeklyRuns: 0,

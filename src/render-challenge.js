@@ -5,8 +5,10 @@ import {
   distUnitWord,
   elevUnitShort,
   esc,
+  initialsImage,
   isoLocal,
   num,
+  safeUrl,
   stravaConnectButtonHTML,
   viewOnStravaHTML,
 } from './utils.js';
@@ -93,9 +95,11 @@ export function renderChallengeView(root, ctx) {
     units,
     user,
     myProfile,
+    isAdmin,
     config,
     isSamplePreview,
     onToggleSample,
+    onAdminRefreshAvatars,
     onJoinChallenge,
     onConnectStrava,
     onSyncNow,
@@ -211,6 +215,11 @@ export function renderChallengeView(root, ctx) {
               }
               <button type="button" class="btn btn-quiet" id="chal-copy-btn">Copy Invite Link</button>
               <button type="button" class="btn btn-quiet" id="chal-sample-btn">${isSamplePreview ? 'Back to Live Board' : 'Preview Sample Board'}</button>
+              ${
+                isAdmin && !isSamplePreview
+                  ? `<button type="button" class="btn btn-quiet" id="chal-admin-avatars-btn">Refresh Strava Photos</button>`
+                  : ''
+              }
             </div>
             ${
               myEntry && !myEntry.stravaConnected && !config.stravaConfigured
@@ -450,12 +459,16 @@ export function renderChallengeView(root, ctx) {
           </td>`;
         }).join('');
 
+        const avatarSrc = safeUrl(m.avatarUrl) || initialsImage(m.name || m.handle);
         return `<tr class="${isMe ? 'me-row' : ''}">
           <td class="col-rank">${idx + 1}</td>
           <td class="col-runner">
             <a href="${profileHref}" class="matrix-runner-link" data-link>
-              <strong>${esc(m.name || m.handle)}</strong>
-              <span>@${esc(m.handle)}${isMe ? ' · You' : ''}${m.stravaConnected ? ' · <em class="strava-dot">Strava</em>' : ''}</span>
+              <img class="avatar-xs" src="${esc(avatarSrc)}" alt="${esc(m.name || m.handle)}" loading="lazy" referrerpolicy="no-referrer" data-fallback-name="${esc(m.name || m.handle)}">
+              <div class="matrix-runner-info">
+                <strong>${esc(m.name || m.handle)}</strong>
+                <span>@${esc(m.handle)}${isMe ? ' · You' : ''}${m.stravaConnected ? ' · <em class="strava-dot">Strava</em>' : ''}</span>
+              </div>
             </a>
           </td>
           ${cells}
@@ -472,6 +485,14 @@ export function renderChallengeView(root, ctx) {
         </tr>`;
       })
       .join('');
+
+    tbody.querySelectorAll('img[data-fallback-name]').forEach((img) => {
+      img.addEventListener('error', () => {
+        if (img.dataset.fallbackApplied) return;
+        img.dataset.fallbackApplied = '1';
+        img.src = initialsImage(img.dataset.fallbackName || '?');
+      });
+    });
 
     tbody.querySelectorAll('[data-tip]').forEach((el) => {
       el.addEventListener('mouseenter', (e) => showTip(e, el.dataset.tip));
@@ -509,5 +530,6 @@ export function renderChallengeView(root, ctx) {
   root.querySelector('#chal-copy-btn')?.addEventListener('click', onCopyLink);
   root.querySelector('#chal-sample-btn')?.addEventListener('click', onToggleSample);
   root.querySelector('#chal-empty-sample')?.addEventListener('click', onToggleSample);
+  root.querySelector('#chal-admin-avatars-btn')?.addEventListener('click', onAdminRefreshAvatars);
   root.querySelector('#chal-leave-btn')?.addEventListener('click', onLeaveChallenge);
 }
