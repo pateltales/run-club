@@ -117,6 +117,65 @@ app.get('/api/config', (_req, res) => {
   });
 });
 
+// ─── Allowlisted Avatar Proxy for Share Card Canvas Export ───
+const AVATAR_PROXY_HOSTS = new Set([
+  'dgalywyr863hv.cloudfront.net',
+  'd3nn82uaxijpm6.cloudfront.net',
+  'lh3.googleusercontent.com',
+]);
+
+app.get('/api/avatar-proxy', async (req, res) => {
+  try {
+    const raw = String(req.query.url || '').trim();
+    if (!raw || raw.length > 500) {
+      return res.status(400).end();
+    }
+    let parsed;
+    try {
+      parsed = new URL(raw);
+    } catch {
+      return res.status(400).end();
+    }
+    if (
+      parsed.protocol !== 'https:' ||
+      parsed.username ||
+      parsed.password ||
+      parsed.port ||
+      !AVATAR_PROXY_HOSTS.has(parsed.hostname.toLowerCase())
+    ) {
+      return res.status(403).end();
+    }
+
+    const upstream = await fetch(parsed.toString(), {
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+      headers: { Accept: 'image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8' },
+    });
+    if (!upstream.ok) {
+      return res.status(404).end();
+    }
+    const contentType = String(upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!contentType.startsWith('image/') || contentType === 'image/svg+xml') {
+      return res.status(415).end();
+    }
+    const contentLength = Number(upstream.headers.get('content-length') || 0);
+    if (contentLength > 2 * 1024 * 1024) {
+      return res.status(413).end();
+    }
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    if (buf.length === 0 || buf.length > 2 * 1024 * 1024) {
+      return res.status(413).end();
+    }
+
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.send(buf);
+  } catch {
+    return res.status(502).end();
+  }
+});
+
 app.get('/api/me', requireAuth, async (req, res) => {
   const admin = await isClubAdmin(req.user);
   return res.json({ uid: req.user.uid, isAdmin: admin });

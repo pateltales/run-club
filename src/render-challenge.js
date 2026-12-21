@@ -12,6 +12,7 @@ import {
   stravaConnectButtonHTML,
   viewOnStravaHTML,
 } from './utils.js';
+import { openShare7x7Modal } from './share-7x7-modal.js';
 
 export const CHALLENGE_DATES = [
   { iso: '2026-12-21', dow: 'Mon', day: '21' },
@@ -214,6 +215,7 @@ export function renderChallengeView(root, ctx) {
                     <button type="button" class="btn btn-primary" id="chal-log-btn">+ Log Run / Walk</button>
                   `
               }
+              <button type="button" class="btn" id="chal-share-card-btn">Share IG Card</button>
               <button type="button" class="btn btn-quiet" id="chal-copy-btn">Copy Invite Link</button>
               <button type="button" class="btn btn-quiet" id="chal-sample-btn">${isSamplePreview ? 'Back to Live Board' : 'Preview Sample Board'}</button>
               ${
@@ -465,13 +467,18 @@ export function renderChallengeView(root, ctx) {
         return `<tr class="${isMe ? 'me-row' : ''}">
           <td class="col-rank">${idx + 1}</td>
           <td class="col-runner">
-            <a href="${profileHref}" class="matrix-runner-link" data-link>
-              <img class="avatar-xs" src="${esc(avatarSrc)}" alt="${esc(m.name || m.handle)}" loading="lazy" referrerpolicy="no-referrer" data-fallback-name="${esc(m.name || m.handle)}">
-              <div class="matrix-runner-info">
-                <strong>${esc(m.name || m.handle)}</strong>
-                <span>@${esc(m.handle)}${isMe ? ' · You' : ''}${m.stravaConnected ? ' · <em class="strava-dot">Strava</em>' : ''}</span>
-              </div>
-            </a>
+            <div class="matrix-runner-cell">
+              <a href="${profileHref}" class="matrix-runner-link" data-link>
+                <img class="avatar-xs" src="${esc(avatarSrc)}" alt="${esc(m.name || m.handle)}" loading="lazy" referrerpolicy="no-referrer" data-fallback-name="${esc(m.name || m.handle)}">
+                <div class="matrix-runner-info">
+                  <strong>${esc(m.name || m.handle)}</strong>
+                  <span>@${esc(m.handle)}${isMe ? ' · You' : ''}${m.stravaConnected ? ' · <em class="strava-dot">Strava</em>' : ''}</span>
+                </div>
+              </a>
+              <button type="button" class="row-share-btn" data-share-handle="${esc(m.handle)}" title="Share ${esc(m.name || m.handle)}'s 7×7 card" aria-label="Share ${esc(m.name || m.handle)}'s 7×7 Instagram card">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+              </button>
+            </div>
           </td>
           ${cells}
           <td class="col-total">
@@ -508,6 +515,27 @@ export function renderChallengeView(root, ctx) {
         onNavigate(a.getAttribute('href'));
       });
     });
+
+    tbody.querySelectorAll('[data-share-handle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        openShare({ initialCard: 'personal', initialMemberHandle: btn.dataset.shareHandle });
+      });
+    });
+  }
+
+  function openShare({ initialCard, initialMemberHandle } = {}) {
+    openShare7x7Modal({
+      members,
+      myEntry: isSamplePreview ? null : myEntry,
+      initialCard: initialCard || (!isSamplePreview && myEntry ? 'personal' : 'crew'),
+      initialMemberHandle: initialMemberHandle || (!isSamplePreview && myEntry ? myEntry.handle : null),
+      dates: CHALLENGE_DATES,
+      todayIso,
+      dailyTargetMiles: DAILY_TARGET_MILES,
+      totalTargetMiles: TOTAL_TARGET_MILES,
+      units,
+      clubName: config.clubName || 'Run Club',
+    });
   }
 
   renderMatrixBody();
@@ -529,6 +557,7 @@ export function renderChallengeView(root, ctx) {
   root.querySelector('#chal-strava-btn')?.addEventListener('click', onConnectStrava);
   root.querySelector('#chal-sync-btn')?.addEventListener('click', onSyncNow);
   root.querySelector('#chal-log-btn')?.addEventListener('click', onOpenLogModal);
+  root.querySelector('#chal-share-card-btn')?.addEventListener('click', () => openShare());
   root.querySelector('#chal-copy-btn')?.addEventListener('click', onCopyLink);
   root.querySelector('#chal-sample-btn')?.addEventListener('click', onToggleSample);
   root.querySelector('#chal-empty-sample')?.addEventListener('click', onToggleSample);
