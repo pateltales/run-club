@@ -12,9 +12,28 @@ import {
   stravaConnectButtonHTML,
   zonedISO,
 } from './utils.js';
+import { renderCrewCardHighlightHTML } from './render-badges.js';
+import {
+  renderCrewCheersFeedHTML,
+  renderReactionStripHTML,
+  wireReactionInteractions,
+} from './reactions-ui.js';
 
 export function renderCrewView(root, state) {
-  const { profiles, races, units, user, myProfile, clubName, onOpenJoin, onNavigate, onPreviewSample } = state;
+  const {
+    profiles,
+    races,
+    units,
+    user,
+    myProfile,
+    isAdmin = false,
+    clubName,
+    reactionDoc = { scope: 'crew', targets: {}, cheers: [] },
+    onOpenJoin,
+    onNavigate,
+    onPreviewSample,
+    onRequireSignIn,
+  } = state;
 
   const uShort = distLabel(units);
   const uWord = distUnitWord(units);
@@ -149,6 +168,18 @@ export function renderCrewView(root, state) {
             </div>
           </section>
 
+          <section id="crew-cheers">
+            <div class="wrap">
+              ${renderCrewCheersFeedHTML({
+                reactionDoc,
+                uid: user?.uid,
+                isAdmin,
+                scope: 'crew',
+                onSignInHint: !user,
+              })}
+            </div>
+          </section>
+
           <section id="crew-races">
             <div class="wrap">
               <div class="sec-head">
@@ -211,7 +242,7 @@ export function renderCrewView(root, state) {
             <div class="wrap">
               <div class="sec-head">
                 <h2>Meet the crew</h2>
-                <p class="sec-note">Each runner gets their own URL, charts, personal bests, and searchable log.</p>
+                <p class="sec-note">Each runner gets their own URL, badges, GPS route stickers, charts, and searchable log.</p>
               </div>
               <div class="runner-grid">
                 ${profiles
@@ -221,20 +252,32 @@ export function renderCrewView(root, state) {
                     const ytd = convertMiles(p.ytdMiles || 0, units);
                     const wk = convertMiles(p.weeklyMiles || 0, units);
                     const latestDist = convertMiles(p.latestActivityMiles || 0, units);
-                    return `<a class="runner-card" href="/@${esc(p.handle)}" data-link>
-                      <div class="runner-card-top">
-                        <img class="runner-card-img" src="${esc(img)}" alt="${esc(p.name || p.handle)}" loading="lazy" referrerpolicy="no-referrer" data-fallback-name="${esc(p.name || p.handle)}">
-                        <div style="min-width:0">
-                          <h3>${esc(p.name || p.handle)}</h3>
-                          <div class="runner-handle">/@${esc(p.handle)}</div>
-                          ${p.basedIn ? `<div class="runner-city">${esc(p.basedIn)}</div>` : ''}
+                    return `<article class="runner-card">
+                      <a href="/@${esc(p.handle)}" data-link style="text-decoration:none;display:flex;flex-direction:column;flex:1">
+                        <div class="runner-card-top">
+                          <img class="runner-card-img" src="${esc(img)}" alt="${esc(p.name || p.handle)}" loading="lazy" referrerpolicy="no-referrer" data-fallback-name="${esc(p.name || p.handle)}">
+                          <div style="min-width:0">
+                            <h3>${esc(p.name || p.handle)}</h3>
+                            <div class="runner-handle">/@${esc(p.handle)}</div>
+                            ${p.basedIn ? `<div class="runner-city">${esc(p.basedIn)}</div>` : ''}
+                            ${renderCrewCardHighlightHTML(p, units)}
+                          </div>
                         </div>
+                        <dl class="runner-card-stats">
+                          <div><dt>7d ${uShort}</dt><dd>${wk.toFixed(1)}</dd></div>
+                          <div><dt>YTD ${uShort}</dt><dd>${num(Math.round(ytd))}</dd></div>
+                          <div><dt>activities</dt><dd>${num(p.totalActivities || 0)}</dd></div>
+                        </dl>
+                      </a>
+                      <div style="padding:.45rem 1.15rem .55rem;border-top:1px solid var(--rule)">
+                        ${renderReactionStripHTML({
+                          targetKey: `runner:${p.handle}`,
+                          targetName: p.name || p.handle,
+                          reactionDoc,
+                          uid: user?.uid,
+                          compact: true,
+                        })}
                       </div>
-                      <dl class="runner-card-stats">
-                        <div><dt>7d ${uShort}</dt><dd>${wk.toFixed(1)}</dd></div>
-                        <div><dt>YTD ${uShort}</dt><dd>${num(Math.round(ytd))}</dd></div>
-                        <div><dt>activities</dt><dd>${num(p.totalActivities || 0)}</dd></div>
-                      </dl>
                       <div class="runner-card-foot">
                         ${
                           p.latestActivityName
@@ -242,7 +285,7 @@ export function renderCrewView(root, state) {
                             : 'Ready to sync first activity'
                         }
                       </div>
-                    </a>`;
+                    </article>`;
                   })
                   .join('')}
               </div>
@@ -269,4 +312,20 @@ export function renderCrewView(root, state) {
       onNavigate(a.getAttribute('href'));
     });
   });
+
+  if (profiles.length > 0) {
+    wireReactionInteractions(root, {
+      scope: 'crew',
+      reactionDoc,
+      user,
+      isAdmin,
+      targetsList: profiles.map((p) => ({
+        targetKey: `runner:${p.handle}`,
+        targetName: p.name || p.handle,
+      })),
+      onSignInHint: !user,
+      onRequireSignIn,
+      onNavigate,
+    });
+  }
 }

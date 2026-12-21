@@ -1,0 +1,620 @@
+/* ═══ CREW HYPE REACTIONS & MINI CHECK-IN CHEERS ════════════
+   Uses run-club tokens: --paper, --surface, --rule, --ink,
+   --ink-2, --accent, --ochre, --display, --text. */
+
+/* ─── Reaction Pill Strip ──────────────────────────────────── */
+.react-strip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.34rem;
+}
+
+.react-strip--compact {
+  gap: 0.24rem;
+  margin-top: 0.32rem;
+}
+
+.react-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.26rem;
+  min-height: 30px;
+  padding: 0.18rem 0.56rem;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink-2);
+  font: 600 0.78rem/1 var(--text);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+  transition: border-color 0.15s, background 0.15s, color 0.15s, opacity 0.15s, transform 0.12s;
+}
+
+.react-strip--compact .react-pill {
+  min-height: 26px;
+  padding: 0.14rem 0.44rem;
+  font-size: 0.74rem;
+  gap: 0.2rem;
+}
+
+.react-pill.is-zero {
+  opacity: 0.7;
+  padding-left: 0.42rem;
+  padding-right: 0.42rem;
+}
+
+.react-strip--compact .react-pill.is-zero {
+  padding-left: 0.34rem;
+  padding-right: 0.34rem;
+}
+
+.react-pill:hover {
+  opacity: 1;
+  border-color: var(--ink-2);
+  background: color-mix(in srgb, var(--surface) 75%, var(--paper));
+  color: var(--ink);
+}
+
+.react-pill:active {
+  transform: scale(0.94);
+}
+
+.react-pill.active {
+  opacity: 1;
+  background: color-mix(in srgb, var(--accent) 18%, var(--paper));
+  border-color: var(--accent);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.react-pill.active .react-count {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.react-pill.active[data-react-emoji="fire"],
+.react-pill.active[data-react-emoji="goat"] {
+  background: color-mix(in srgb, var(--ochre) 18%, var(--paper));
+  border-color: var(--ochre);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ochre) 30%, transparent);
+}
+
+.react-pill.active[data-react-emoji="fire"] .react-count,
+.react-pill.active[data-react-emoji="goat"] .react-count {
+  color: var(--ochre);
+}
+
+.react-emoji {
+  font-size: 0.92rem;
+  line-height: 1;
+}
+
+.react-strip--compact .react-emoji {
+  font-size: 0.85rem;
+}
+
+.react-count {
+  line-height: 1;
+}
+
+.react-pill.react-pop {
+  animation: reactPop 0.32s cubic-bezier(0.22, 1.32, 0.36, 1);
+}
+
+@keyframes reactPop {
+  0%   { transform: scale(1); }
+  38%  { transform: scale(1.24); }
+  72%  { transform: scale(0.93); }
+  100% { transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .react-pill.react-pop {
+    animation: none;
+  }
+}
+
+.react-cheer-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.28rem;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0.14rem 0.42rem;
+  border-radius: 999px;
+  border: 1px dashed var(--rule);
+  background: transparent;
+  color: var(--ink-2);
+  font: 600 0.74rem/1 var(--text);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.react-cheer-trigger svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+
+.react-cheer-trigger--labeled {
+  min-height: 30px;
+  padding: 0.18rem 0.62rem;
+  font-size: 0.78rem;
+}
+
+.react-cheer-trigger:hover {
+  border-style: solid;
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+/* ─── Crew Hype & Cheers Feed ──────────────────────────────── */
+.cheers-feed {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 1.15rem 1.25rem;
+}
+
+.cheers-feed-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.85rem;
+}
+
+.cheers-feed-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.cheers-feed-title {
+  font-family: var(--display);
+  font-weight: 900;
+  font-size: 1.65rem;
+  line-height: 0.95;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+}
+
+.cheers-count-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--paper));
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--rule));
+  border-radius: 999px;
+  padding: 0.14rem 0.55rem;
+}
+
+.cheers-drop-btn {
+  touch-action: manipulation;
+}
+
+.cheers-signin-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.55rem 0.8rem;
+  margin-bottom: 0.8rem;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ochre) 10%, var(--paper));
+  border: 1px solid color-mix(in srgb, var(--ochre) 35%, var(--rule));
+  font-size: 0.82rem;
+  color: var(--ink-2);
+}
+
+.cheers-signin-link {
+  background: none;
+  border: 0;
+  padding: 0.15rem 0.25rem;
+  font: 700 0.82rem var(--text);
+  color: var(--ochre);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.cheers-signin-link:hover {
+  color: var(--ink);
+}
+
+.cheers-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  text-align: center;
+  padding: 1.35rem 1rem;
+  border-radius: 8px;
+  border: 1px dashed var(--rule);
+  background: var(--paper);
+}
+
+.cheers-empty p {
+  font-size: 0.88rem;
+  color: var(--ink-2);
+}
+
+.cheers-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.cheer-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 8px;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  transition: border-color 0.15s;
+}
+
+.cheer-item:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--rule));
+}
+
+.cheer-emoji {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  font-size: 1.05rem;
+  line-height: 1;
+  flex-shrink: 0;
+  margin-top: 0.05rem;
+}
+
+.cheer-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.cheer-meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.28rem 0.42rem;
+  font-size: 0.8rem;
+  line-height: 1.3;
+  margin-bottom: 0.16rem;
+}
+
+.cheer-sender {
+  font-weight: 700;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+a.cheer-sender:hover {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.cheer-arrow {
+  color: var(--ink-2);
+  font-size: 0.76rem;
+}
+
+.cheer-target {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.cheer-time {
+  margin-left: auto;
+  font-size: 0.74rem;
+  color: var(--ink-2);
+  opacity: 0.8;
+  white-space: nowrap;
+}
+
+.cheer-text {
+  font-size: 0.89rem;
+  line-height: 1.42;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.cheer-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  touch-action: manipulation;
+  transition: color 0.15s, border-color 0.15s, background 0.15s;
+}
+
+.cheer-del:hover {
+  color: var(--bib, #E0443E);
+  border-color: color-mix(in srgb, var(--bib, #E0443E) 55%, var(--rule));
+  background: color-mix(in srgb, var(--bib, #E0443E) 12%, transparent);
+}
+
+.cheers-more-row {
+  display: flex;
+  justify-content: center;
+  margin-top: 0.8rem;
+}
+
+/* ─── Drop a Cheer Modal & Composer ────────────────────────── */
+.cheer-modal {
+  width: min(94vw, 480px);
+  padding: 1.4rem 1.5rem;
+}
+
+.cheer-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.85rem;
+  margin-bottom: 1.1rem;
+}
+
+.cheer-modal-head h2 {
+  font-family: var(--display);
+  font-weight: 900;
+  font-size: 2rem;
+  line-height: 0.92;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.cheer-modal-sub {
+  font-size: 0.84rem;
+  color: var(--ink-2);
+  margin-top: 0.25rem;
+}
+
+.cheer-composer .field {
+  margin-bottom: 1rem;
+}
+
+.cheer-composer textarea {
+  resize: vertical;
+  min-height: 68px;
+  line-height: 1.45;
+}
+
+.cheer-emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.45rem;
+}
+
+.cheer-emoji-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  min-height: 58px;
+  padding: 0.45rem 0.3rem;
+  border-radius: 8px;
+  border: 1.5px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink-2);
+  font: 600 0.74rem var(--text);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.15s, background 0.15s, color 0.15s, transform 0.12s;
+}
+
+.cheer-emoji-opt:hover {
+  border-color: var(--ink-2);
+  color: var(--ink);
+}
+
+.cheer-emoji-opt:active {
+  transform: scale(0.96);
+}
+
+.cheer-emoji-opt.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--paper));
+  color: var(--ink);
+}
+
+.cheer-emoji-opt.active[data-emoji="fire"],
+.cheer-emoji-opt.active[data-emoji="goat"] {
+  border-color: var(--ochre);
+  background: color-mix(in srgb, var(--ochre) 16%, var(--paper));
+}
+
+.cheer-emoji-big {
+  font-size: 1.35rem;
+  line-height: 1;
+}
+
+.cheer-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.cheer-char-count {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.cheer-char-count.near-limit {
+  color: var(--ochre);
+}
+
+.cheer-char-count.at-limit {
+  color: var(--bib, #E0443E);
+}
+
+.cheer-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
+}
+
+.cheer-chip {
+  font: 600 0.74rem/1.1 var(--text);
+  color: var(--ink-2);
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  padding: 0.3rem 0.62rem;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.cheer-chip:hover {
+  border-color: var(--accent);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--accent) 12%, var(--paper));
+}
+
+.cheer-error {
+  color: var(--bib, #E0443E);
+  font-size: 0.84rem;
+  margin-bottom: 0.85rem;
+}
+
+.cheer-modal-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+
+/* ─── Mobile Ergonomics (<= 560px) ─────────────────────────── */
+@media (max-width: 560px) {
+  .react-pill {
+    min-height: 36px;
+    padding: 0.24rem 0.62rem;
+    font-size: 0.82rem;
+  }
+
+  .react-strip--compact {
+    gap: 0.28rem;
+  }
+
+  .react-strip--compact .react-pill {
+    min-height: 32px;
+    padding: 0.18rem 0.5rem;
+    font-size: 0.78rem;
+  }
+
+  .react-cheer-trigger {
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0.18rem 0.5rem;
+  }
+
+  .react-cheer-trigger--labeled {
+    min-height: 36px;
+    padding: 0.24rem 0.7rem;
+  }
+
+  .cheers-feed {
+    padding: 1rem 0.95rem;
+  }
+
+  .cheers-feed-head {
+    align-items: center;
+  }
+
+  .cheers-drop-btn {
+    min-height: 38px;
+  }
+
+  .cheer-item {
+    padding: 0.65rem 0.75rem;
+    gap: 0.58rem;
+  }
+
+  .cheer-del {
+    width: 34px;
+    height: 34px;
+  }
+
+  .cheer-backdrop {
+    padding: 0;
+    align-items: flex-end;
+  }
+
+  .cheer-modal {
+    width: 100%;
+    max-width: 100%;
+    max-height: 92dvh;
+    border-radius: 16px 16px 0 0;
+    border-bottom: 0;
+    padding: 1.15rem 1rem calc(1.1rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .cheer-composer select,
+  .cheer-composer textarea {
+    font-size: 16px;
+    min-height: 44px;
+  }
+
+  .cheer-emoji-opt {
+    min-height: 62px;
+  }
+
+  .cheer-chip {
+    min-height: 34px;
+    padding: 0.34rem 0.7rem;
+    font-size: 0.78rem;
+  }
+
+  .cheer-modal-actions {
+    display: grid;
+    grid-template-columns: 1fr 1.5fr;
+  }
+
+  .cheer-modal-actions .btn {
+    min-height: 44px;
+    width: 100%;
+  }
+}

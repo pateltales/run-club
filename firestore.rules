@@ -29,6 +29,7 @@ rules_version = '2';
 // - Collection stravaTokens (ID: uid) -> server-only OAuth tokens (deny all client access).
 // - Collection challenge7x7 (ID: uid) -> server-managed 7x7 Challenge participant daily check-ins & totals (public/owner read; no client write).
 // - Collection authHandoffs (ID: nonce) -> server-only short-lived Strava OAuth sign-in handoffs (deny all client access).
+// - Collection reactions (ID: 'challenge7x7' | 'crew') -> server-managed public emoji reactions & short cheers (non-PII; single-doc get for allowed scopes; no client list/write).
 //
 // Access Matrix:
 // - profiles/{handle}: get if nonexistent, public, or owner; list if public or owner; create if authenticated + approvedMembers/{uid}.handle == handle + valid initial state; update if owner (immutable handle/ownerId/createdAt/server-managed fields); delete denied (server Admin SDK only).
@@ -39,6 +40,7 @@ rules_version = '2';
 // - stravaTokens/{uid}: all client access denied (server Admin SDK only).
 // - challenge7x7/{uid}: get if nonexistent, public, or owner; list if public or owner; write denied (server Admin SDK only).
 // - authHandoffs/{nonce}: all client access denied (server Admin SDK only).
+// - reactions/{scope}: get if scope in ['challenge7x7', 'crew']; list/write denied (server Admin SDK only).
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -274,6 +276,11 @@ service cloud.firestore {
 
     match /authHandoffs/{nonce} {
       allow read, write: if false;
+    }
+
+    match /reactions/{scope} {
+      allow get: if scope in ['challenge7x7', 'crew'];
+      allow list, write: if false;
     }
 
     match /{document=**} {

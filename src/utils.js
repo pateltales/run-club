@@ -1,3 +1,5 @@
+import { generateDemoRoutePolyline } from './polyline.js';
+
 export const BAND_COLORS = [
   '#2F5D3A',
   '#B07D24',
@@ -428,6 +430,7 @@ export function buildSamplePreviewData() {
         id: `demo-${d}`,
         name: isRace ? (d === 35 ? 'Emerald City Half' : 'Summer 10K Classic') : names[d % names.length],
         date: dt,
+        start_hour: d % 4 === 0 ? 6 : d % 11 === 0 ? 20 : 17,
         sport: 'run',
         sport_type: d % 9 === 0 ? 'TrailRun' : 'Run',
         distance_m: Math.round(miles * 1609.344),
@@ -438,6 +441,7 @@ export function buildSamplePreviewData() {
         is_race: isRace,
         kudos: 18,
         average_heartrate: isRace ? 172 : 146 + (d % 18),
+        summary_polyline: generateDemoRoutePolyline(d),
         strava_url: 'https://www.strava.com',
       });
     } else if (d % 5 === 0) {
@@ -447,6 +451,7 @@ export function buildSamplePreviewData() {
         id: `demo-ride-${d}`,
         name: 'Lake Washington Loop',
         date: new Date(today.getTime() - d * 864e5).toISOString().slice(0, 10),
+        start_hour: 8,
         sport: 'ride',
         sport_type: 'Ride',
         distance_m: Math.round(miles * 1609.344),
@@ -457,6 +462,7 @@ export function buildSamplePreviewData() {
         is_race: false,
         kudos: 12,
         average_heartrate: 141,
+        summary_polyline: generateDemoRoutePolyline(d + 3),
         strava_url: 'https://www.strava.com',
       });
     }

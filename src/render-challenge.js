@@ -13,6 +13,12 @@ import {
   viewOnStravaHTML,
 } from './utils.js';
 import { openShare7x7Modal } from './share-7x7-modal.js';
+import {
+  buildSampleReactions,
+  renderCrewCheersFeedHTML,
+  renderReactionStripHTML,
+  wireReactionInteractions,
+} from './reactions-ui.js';
 
 export const CHALLENGE_DATES = [
   { iso: '2026-12-21', dow: 'Mon', day: '21' },
@@ -93,6 +99,7 @@ export function buildSample7x7Members() {
 export function renderChallengeView(root, ctx) {
   const {
     members: rawMembers,
+    reactionDoc = { scope: 'challenge7x7', targets: {}, cheers: [] },
     units,
     user,
     myProfile,
@@ -108,6 +115,7 @@ export function renderChallengeView(root, ctx) {
     onOpenLogModal,
     onLeaveChallenge,
     onCopyLink,
+    onRequireSignIn,
     onNavigate,
   } = ctx;
 
@@ -119,6 +127,9 @@ export function renderChallengeView(root, ctx) {
 
   const members = isSamplePreview ? buildSample7x7Members() : rawMembers;
   const myEntry = user ? rawMembers.find((m) => m.uid === user.uid) : null;
+  const activeReactions = isSamplePreview
+    ? buildSampleReactions('challenge7x7')
+    : reactionDoc || { scope: 'challenge7x7', targets: {}, cheers: [] };
 
   // Determine current challenge phase based on local calendar date
   const todayIso = isSamplePreview ? '2026-12-24' : isoLocal(new Date());
@@ -344,6 +355,19 @@ export function renderChallengeView(root, ctx) {
       </div>
     </section>
 
+    <section id="chal-cheers">
+      <div class="wrap">
+        ${renderCrewCheersFeedHTML({
+          reactionDoc: activeReactions,
+          uid: user?.uid,
+          isAdmin,
+          scope: 'challenge7x7',
+          onSignInHint: !user && !isSamplePreview,
+          isSamplePreview,
+        })}
+      </div>
+    </section>
+
     ${
       participantCount > 0 && groupMilesRaw > 0
         ? `<section>
@@ -385,9 +409,13 @@ export function renderChallengeView(root, ctx) {
   };
   const hideTip = () => tipEl.classList.remove('show');
 
+  let reactionController = null;
+
   function renderMatrixBody() {
     const tbody = root.querySelector('#chal-tbody');
     if (!tbody) return;
+
+    const currentReactions = reactionController ? reactionController.getReactionDoc() : activeReactions;
 
     let list = [...members];
     if (activeFilter === 'ontrack') {
@@ -464,6 +492,14 @@ export function renderChallengeView(root, ctx) {
         }).join('');
 
         const avatarSrc = safeUrl(m.avatarUrl) || initialsImage(m.name || m.handle);
+        const reactStrip = renderReactionStripHTML({
+          targetKey: `runner:${m.handle}`,
+          targetName: m.name || m.handle,
+          reactionDoc: currentReactions,
+          uid: user?.uid,
+          compact: true,
+          isSamplePreview,
+        });
         return `<tr class="${isMe ? 'me-row' : ''}">
           <td class="col-rank">${idx + 1}</td>
           <td class="col-runner">
@@ -479,6 +515,7 @@ export function renderChallengeView(root, ctx) {
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
               </button>
             </div>
+            <div style="margin-top:.38rem">${reactStrip}</div>
           </td>
           ${cells}
           <td class="col-total">
@@ -539,6 +576,21 @@ export function renderChallengeView(root, ctx) {
   }
 
   renderMatrixBody();
+
+  reactionController = wireReactionInteractions(root, {
+    scope: 'challenge7x7',
+    reactionDoc: activeReactions,
+    user,
+    isAdmin,
+    isSamplePreview,
+    targetsList: members.map((m) => ({
+      targetKey: `runner:${m.handle}`,
+      targetName: m.name || m.handle,
+    })),
+    onSignInHint: !user && !isSamplePreview,
+    onRequireSignIn,
+    onNavigate,
+  });
 
   root.querySelectorAll('#chal-filter button').forEach((b) => {
     b.onclick = () => {

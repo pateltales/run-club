@@ -20,6 +20,7 @@ import {
 import { renderChallengeView } from './render-challenge.js';
 import { renderCrewView } from './render-crew.js';
 import { destroyProfileCharts, renderProfileView } from './render-profile.js';
+import { fetchReactionsDoc } from './reactions-ui.js';
 import {
   buildSamplePreviewData,
   clockText,
@@ -157,6 +158,14 @@ async function fetchMyProfile(uid) {
   }
 }
 
+async function promptSignInForHype() {
+  try {
+    await signInWithGoogle();
+  } catch (err) {
+    showToast(esc(err?.message || 'Sign in to drop reactions and cheers.'), 'bad');
+  }
+}
+
 async function renderCrew() {
   destroyProfileCharts();
   subbarEl.hidden = true;
@@ -165,7 +174,7 @@ async function renderCrew() {
   rootEl.innerHTML = '<div id="loading-view">Loading crew…</div>';
 
   try {
-    const [profSnap, raceSnap, chalSnap] = await Promise.all([
+    const [profSnap, raceSnap, chalSnap, reactionDoc] = await Promise.all([
       getDocs(query(collection(db, 'profiles'), where('isPublic', '==', true))).catch((e) =>
         handleFirestoreError(e, OperationType.LIST, 'profiles')
       ),
@@ -173,6 +182,7 @@ async function renderCrew() {
         handleFirestoreError(e, OperationType.LIST, 'races')
       ),
       getDocs(query(collection(db, 'challenge7x7'), where('isPublic', '==', true))).catch(() => ({ size: 0 })),
+      fetchReactionsDoc('crew'),
     ]);
 
     const profiles = profSnap.docs.map((d) => d.data());
@@ -186,10 +196,13 @@ async function renderCrew() {
       units: state.units,
       user: state.user,
       myProfile: state.myProfile,
+      isAdmin: state.isAdmin,
       clubName: state.config.clubName,
+      reactionDoc,
       onOpenJoin: openJoin,
       onNavigate: navigate,
       onPreviewSample: () => navigate('/preview'),
+      onRequireSignIn: promptSignInForHype,
     });
   } catch (err) {
     rootEl.innerHTML = `<div class="wrap"><div class="empty-card"><h3>Could not load crew</h3><p>${esc(err.message)}</p></div></div>`;
@@ -239,13 +252,15 @@ async function renderProfile(handle) {
       ? query(collection(db, 'photos'), where('ownerId', '==', profile.ownerId))
       : query(collection(db, 'photos'), where('handle', '==', handle), where('isPublic', '==', true));
 
-    const [logSnap, raceSnap, photoSnap] = await Promise.all([
+    const [logSnap, raceSnap, photoSnap, chalSnap] = await Promise.all([
       getDoc(doc(db, 'activityLogs', handle)).catch(() => null),
       getDocs(raceQuery).catch((e) => handleFirestoreError(e, OperationType.LIST, 'races')),
       getDocs(photoQuery).catch((e) => handleFirestoreError(e, OperationType.LIST, 'photos')),
+      profile.ownerId ? getDoc(doc(db, 'challenge7x7', profile.ownerId)).catch(() => null) : Promise.resolve(null),
     ]);
 
     const log = logSnap && logSnap.exists() ? logSnap.data() : null;
+    const challengeMember = chalSnap && chalSnap.exists() ? chalSnap.data() : null;
     const races = raceSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     const photos = photoSnap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
@@ -338,6 +353,8 @@ async function renderProfile(handle) {
       log,
       races,
       photos,
+      challengeMember,
+      clubName: state.config.clubName,
       units: state.units,
       isOwner,
       isDemoPreview: false,
@@ -364,6 +381,8 @@ function renderSamplePreview() {
   const sample = buildSamplePreviewData();
   renderProfileView(rootEl, {
     ...sample,
+    challengeMember: { daysCompleted: 5, bestStreak: 5, totalMiles: 36.4, finished49: false },
+    clubName: state.config.clubName,
     units: state.units,
     isOwner: false,
     isDemoPreview: true,
@@ -380,9 +399,12 @@ async function renderChallenge() {
   rootEl.innerHTML = '<div id="loading-view">Loading 7×7 Challenge…</div>';
 
   try {
-    const snap = await getDocs(
-      query(collection(db, 'challenge7x7'), where('isPublic', '==', true))
-    ).catch((e) => handleFirestoreError(e, OperationType.LIST, 'challenge7x7'));
+    const [snap, reactionDoc] = await Promise.all([
+      getDocs(query(collection(db, 'challenge7x7'), where('isPublic', '==', true))).catch((e) =>
+        handleFirestoreError(e, OperationType.LIST, 'challenge7x7')
+      ),
+      fetchReactionsDoc('challenge7x7'),
+    ]);
     const members = snap.docs.map((d) => d.data());
 
     const startStravaFrom7x7 = async (handle) => {
@@ -398,6 +420,7 @@ async function renderChallenge() {
 
     renderChallengeView(rootEl, {
       members,
+      reactionDoc,
       units: state.units,
       user: state.user,
       myProfile: state.myProfile,
@@ -503,6 +526,7 @@ async function renderChallenge() {
           showToast(esc(link));
         }
       },
+      onRequireSignIn: promptSignInForHype,
       onNavigate: navigate,
     });
   } catch (err) {

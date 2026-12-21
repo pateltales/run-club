@@ -159,6 +159,18 @@
         "createdAt": { "type": "string", "maxLength": 40 }
       },
       "required": ["uid", "exp", "createdAt"]
+    },
+    "ReactionScope": {
+      "title": "Crew Hype Reactions & Cheers Scope",
+      "description": "Server-managed single-document store of emoji reactions and short cheer notes for a public scope (challenge7x7 or crew).",
+      "type": "object",
+      "properties": {
+        "scope": { "type": "string", "enum": ["challenge7x7", "crew"] },
+        "targets": { "type": "object" },
+        "cheers": { "type": "array", "maxItems": 60 },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["scope", "targets", "cheers", "updatedAt"]
     }
   },
   "firestore": {
@@ -193,6 +205,10 @@
     "/authHandoffs/{nonce}": {
       "schema": "AuthHandoff",
       "description": "Server-only single-use Strava OAuth sign-in handoff nonces"
+    },
+    "/reactions/{scope}": {
+      "schema": "ReactionScope",
+      "description": "Server-managed public emoji reactions and short cheers per scope (challenge7x7, crew)"
     }
   }
 }

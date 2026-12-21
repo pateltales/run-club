@@ -26,6 +26,7 @@ import {
   compute7x7Stats,
   syncChallengeMemberIfEnrolled,
 } from './lib/challenge.js';
+import { registerReactionRoutes } from './lib/reactions.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const firebaseConfig = JSON.parse(
@@ -1034,6 +1035,9 @@ app.delete('/api/challenges/7x7/leave', requireAuth, async (req, res) => {
     return res.status(500).json({ error: 'Could not leave challenge' });
   }
 });
+
+// ─── Crew Hype Reactions & Mini Check-In Cheers ──────────────
+registerReactionRoutes(app, { db, requireAuth, isClubAdmin });
 
 // ─── Static Files + SPA Routing ──────────────────────────────
 const publicDir = path.join(__dirname, 'public');

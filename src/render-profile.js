@@ -24,6 +24,9 @@ import {
   yr,
   zonedISO,
 } from './utils.js';
+import { computeRunnerArchetype, computeRunnerBadges } from './badges.js';
+import { renderArchetypePillHTML, renderBadgesSectionHTML, wireBadgesSection } from './render-badges.js';
+import { openActivityShareModal, openYearRoutesModal } from './share-route-modal.js';
 
 let activeCharts = {};
 
@@ -58,7 +61,18 @@ function longestStreak(dates) {
 
 export function renderProfileView(root, ctx) {
   destroyProfileCharts();
-  const { profile, log, races: rawRaces, photos: rawPhotos, units, isOwner, isDemoPreview, onOpenEditor } = ctx;
+  const {
+    profile,
+    log,
+    races: rawRaces,
+    photos: rawPhotos,
+    challengeMember = null,
+    clubName = 'Run Club',
+    units,
+    isOwner,
+    isDemoPreview,
+    onOpenEditor,
+  } = ctx;
   const isMetric = units === 'metric';
   const tz = profile.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles';
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -75,6 +89,8 @@ export function renderProfileView(root, ctx) {
 
   const prs = log?.prs || {};
   const athlete = log?.athlete || {};
+  const badgeResult = computeRunnerBadges(activities, { profile, prs, challengeMember, units });
+  const archetype = computeRunnerArchetype(activities, badgeResult, profile);
 
   const RACES = (rawRaces || [])
     .filter((r) => r && r.name && /^\d{4}-\d{2}-\d{2}$/.test(r.date || ''))
@@ -194,6 +210,7 @@ export function renderProfileView(root, ctx) {
       <div class="wrap">
         <div>
           <h1 id="hero-name">&nbsp;</h1>
+          ${renderArchetypePillHTML(archetype)}
           <p class="lede" id="lede">&nbsp;</p>
           <dl class="tally">
             <div><dt id="t-count-lbl">runs</dt><dd id="t-count">—</dd></div>
@@ -239,7 +256,10 @@ export function renderProfileView(root, ctx) {
       <div class="wrap">
         <div class="sec-head">
           <h2 id="yr-title">In review</h2>
-          <select class="yr-select" id="yr-select" aria-label="Choose a year"></select>
+          <div style="display:flex;align-items:center;gap:.55rem;flex-wrap:wrap">
+            <button type="button" class="btn btn-sm btn-quiet" id="yr-routes-art-btn">Year of Routes Art</button>
+            <select class="yr-select" id="yr-select" aria-label="Choose a year"></select>
+          </div>
         </div>
         <p class="yr-lead" id="yr-lead">&nbsp;</p>
         <dl class="yr-stats">
@@ -273,6 +293,8 @@ export function renderProfileView(root, ctx) {
         </div>
       </div>
     </section>
+
+    ${renderBadgesSectionHTML({ badges: badgeResult, archetype, profile, units })}
 
     <section id="records" ${activities.length ? '' : 'hidden'}>
       <div class="wrap">
@@ -464,7 +486,9 @@ export function renderProfileView(root, ctx) {
       );
       const ago = days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
       const stravaLink = viewOnStravaHTML(last.strava_url);
-      latestEl.innerHTML = `Latest ${sp.noun}: <strong>${esc(last.name)}</strong>, ${amountShort(amountOf(last), sp)}, ${ago}${stravaLink}`;
+      latestEl.innerHTML = `Latest ${sp.noun}: <strong>${esc(last.name)}</strong>, ${amountShort(amountOf(last), sp)}, ${ago}${stravaLink} <button type="button" class="btn btn-sm btn-quiet" id="latest-route-share-btn" style="margin-left:.45rem;vertical-align:middle">Share Sticker</button>`;
+      latestEl.querySelector('#latest-route-share-btn').onclick = () =>
+        openActivityShareModal({ activity: last, profile, units, clubName });
       latestEl.hidden = false;
     } else {
       latestEl.hidden = true;
@@ -1364,8 +1388,8 @@ export function renderProfileView(root, ctx) {
       cols
         .map(([k, l, cls]) => `<th scope="col" class="${cls}" data-k="${k}"><button type="button">${l}</button></th>`)
         .join('') +
-      '</tr>';
-    root.querySelectorAll('#t-head th').forEach((th) => {
+      '<th scope="col" class="num" style="width:42px"><span class="visually-hidden">Share</span></th></tr>';
+    root.querySelectorAll('#t-head th[data-k]').forEach((th) => {
       th.querySelector('button').onclick = () => {
         sortDir = sortKey === th.dataset.k ? -sortDir : ['name', 'sport_type_label'].includes(th.dataset.k) ? 1 : -1;
         sortKey = th.dataset.k;
@@ -1407,7 +1431,7 @@ export function renderProfileView(root, ctx) {
     const lower = lowerIsBetter(sp);
     const multiType = Boolean(root.querySelector('#t-head th[data-k="sport_type_label"]'));
     const showHr = profile.showHeartRate !== false;
-    root.querySelectorAll('#t-head th').forEach((th) => {
+    root.querySelectorAll('#t-head th[data-k]').forEach((th) => {
       if (th.dataset.k === sortKey) th.setAttribute('aria-sort', sortDir === 1 ? 'ascending' : 'descending');
       else th.removeAttribute('aria-sort');
     });
@@ -1436,9 +1460,21 @@ export function renderProfileView(root, ctx) {
             <td class="num">${fmtMetric(metricOf(r), sp)}</td>
             ${sp.elev ? `<td class="num c-elev">${ev ? `${num(ev)} ${elevUnitShort(units)}` : '–'}</td>` : ''}
             ${showHr ? `<td class="num c-hr">${r.average_heartrate ? `${Math.round(r.average_heartrate)} bpm` : '–'}</td>` : ''}
+            <td class="num">
+              <button type="button" class="row-share-btn" data-share-id="${esc(r.id)}" title="Share ${esc(r.name)} transparent IG sticker" aria-label="Share ${esc(r.name)} transparent IG sticker">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+              </button>
+            </td>
           </tr>`;
         })
-        .join('') || `<tr><td colspan="7">No ${sp.nouns} match these filters.</td></tr>`;
+        .join('') || `<tr><td colspan="8">No ${sp.nouns} match these filters.</td></tr>`;
+
+    root.querySelectorAll('#t-body button[data-share-id]').forEach((btn) => {
+      btn.onclick = () => {
+        const act = slice.find((a) => String(a.id) === btn.dataset.shareId);
+        if (act) openActivityShareModal({ activity: act, profile, units, clubName });
+      };
+    });
 
     const pages = Math.ceil(sorted.length / PAGE);
     const el = root.querySelector('#pager');
@@ -1506,9 +1542,20 @@ export function renderProfileView(root, ctx) {
       updateProgressChart();
     };
   });
+  root.querySelector('#yr-routes-art-btn')?.addEventListener('click', () => {
+    openYearRoutesModal({
+      activities: items(),
+      year: reviewYear || 'all',
+      sportMeta: { ...SP(), key: mode },
+      profile,
+      units,
+      clubName,
+    });
+  });
   root.querySelector('#f-search')?.addEventListener('input', applyFilters);
   root.querySelector('#f-year')?.addEventListener('change', applyFilters);
   root.querySelector('#f-dist')?.addEventListener('change', applyFilters);
+  wireBadgesSection(root.querySelector('#badges'));
 
   renderHero();
   renderSeason();
