@@ -290,16 +290,21 @@ async function renderProfile(handle) {
     if (adminDelBtn) {
       adminDelBtn.hidden = !(state.isAdmin && !isOwner);
       adminDelBtn.onclick = async () => {
-        if (!window.confirm(`Remove /@${profile.handle} (${profile.name}) and all their challenge/profile records? They can sign up fresh with Strava afterward.`)) {
+        if (!window.confirm(`Remove /@${profile.handle} (${profile.name}), revoke their Strava access (freeing a Strava slot), and delete all their challenge/profile records?`)) {
           return;
         }
         adminDelBtn.disabled = true;
         adminDelBtn.textContent = 'Removing…';
         try {
-          await apiFetch(`/api/admin/profiles/${encodeURIComponent(profile.handle)}`, {
+          const res = await apiFetch(`/api/admin/profiles/${encodeURIComponent(profile.handle)}`, {
             method: 'DELETE',
           });
-          showToast(`Removed /@${esc(profile.handle)}. They can now sign up fresh with Strava.`, 'good');
+          showToast(
+            res?.stravaRevoked
+              ? `Removed /@${esc(profile.handle)} and revoked their Strava access (slot freed!).`
+              : `Removed /@${esc(profile.handle)}.`,
+            'good'
+          );
           navigate('/');
         } catch (err) {
           showToast(esc(err.message), 'bad');

@@ -15,6 +15,7 @@ import {
   getStravaEnv,
   isStravaConfigured,
   parseStravaCsv,
+  revokeStravaAuthorization,
   signOAuthState,
   syncAthleteFromStrava,
   syncSingleStravaActivity,
@@ -139,6 +140,23 @@ app.delete('/api/admin/profiles/:handle', requireAuth, async (req, res) => {
     const profile = profSnap.data();
     const uid = profile.ownerId;
 
+    // Revoke OAuth grant on Strava's servers first so the connected-athlete slot is freed
+    let stravaRevoked = false;
+    try {
+      let tokSnap = uid ? await db.collection('stravaTokens').doc(uid).get() : null;
+      if (!tokSnap || !tokSnap.exists) {
+        const qSnap = await db.collection('stravaTokens').where('handle', '==', handle).limit(1).get();
+        if (!qSnap.empty) tokSnap = qSnap.docs[0];
+      }
+      if (tokSnap && tokSnap.exists) {
+        const tokData = tokSnap.data();
+        const rev = await revokeStravaAuthorization(db, tokData.uid || uid, tokData);
+        stravaRevoked = Boolean(rev?.revoked);
+      }
+    } catch (revErr) {
+      console.warn(`admin delete revoke warning for @${handle}:`, revErr.message);
+    }
+
     // Cascade delete all associated documents cleanly
     const [racesSnap, photosSnap] = await Promise.all([
       db.collection('races').where('handle', '==', handle).get(),
@@ -159,7 +177,7 @@ app.delete('/api/admin/profiles/:handle', requireAuth, async (req, res) => {
       );
     }
     await Promise.all(deletes);
-    return res.json({ deleted: true, handle });
+    return res.json({ deleted: true, handle, stravaRevoked });
   } catch (err) {
     console.error('admin delete profile error:', err);
     return res.status(500).json({ error: 'Could not delete profile.' });
@@ -565,17 +583,26 @@ app.post('/api/strava/disconnect', requireAuth, async (req, res) => {
     const handle = String(req.body?.handle || '').trim().toLowerCase();
     await assertProfileOwner(handle, req.user.uid);
     const nowIso = new Date().toISOString();
-    await db.collection('stravaTokens').doc(req.user.uid).delete();
+
+    let stravaRevoked = false;
+    const tokRef = db.collection('stravaTokens').doc(req.user.uid);
+    const tokSnap = await tokRef.get();
+    if (tokSnap.exists) {
+      const rev = await revokeStravaAuthorization(db, req.user.uid, tokSnap.data());
+      stravaRevoked = Boolean(rev?.revoked);
+      await tokRef.delete();
+    }
+
     await db.collection('profiles').doc(handle).set(
-      { stravaConnected: false, updatedAt: nowIso },
+      { stravaConnected: false, stravaAvatarUrl: '', updatedAt: nowIso },
       { merge: true }
     );
     const chalRef = db.collection('challenge7x7').doc(req.user.uid);
     const chalSnap = await chalRef.get();
     if (chalSnap.exists) {
-      await chalRef.set({ stravaConnected: false, updatedAt: nowIso }, { merge: true });
+      await chalRef.set({ stravaConnected: false, avatarUrl: '', updatedAt: nowIso }, { merge: true });
     }
-    return res.json({ disconnected: true });
+    return res.json({ disconnected: true, stravaRevoked });
   } catch (err) {
     return res.status(err.status || 500).json({ error: err.message || 'Could not disconnect Strava' });
   }
