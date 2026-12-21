@@ -418,6 +418,17 @@ async function renderChallenge() {
           showToast(esc(err.message), 'bad');
         }
       },
+      onAdminLogForRunner: () => {
+        openChallengeLogModal({
+          units: state.units,
+          adminMode: true,
+          members,
+          onLogged: async () => {
+            state.challengeSamplePreview = false;
+            await renderChallenge();
+          },
+        });
+      },
       onJoinChallenge: async () => {
         if (state.user && state.myProfile) {
           try {

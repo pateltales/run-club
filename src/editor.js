@@ -19,6 +19,7 @@ import {
   BAND_COLORS,
   compressImageToWebP,
   esc,
+  parseGpxOrTcx,
   showToast,
   slugifyHandle,
   stravaConnectButtonHTML,
@@ -247,24 +248,57 @@ export function openJoinModal({ config, user, challengeMode = false, onCreated }
   });
 }
 
-export function openChallengeLogModal({ units, onLogged }) {
+export function openChallengeLogModal({ units, adminMode = false, members = [], onLogged }) {
   const root = document.getElementById('modal-root');
   const isMetric = units === 'metric';
   const today = new Date().toISOString().slice(0, 10);
   const defaultDate =
     today >= '2026-12-21' && today <= '2026-12-27' ? today : '2026-12-21';
 
+  const sortedMembers = adminMode
+    ? [...members].sort((a, b) => {
+        if (Boolean(a.stravaConnected) !== Boolean(b.stravaConnected)) {
+          return a.stravaConnected ? 1 : -1;
+        }
+        return String(a.name || a.handle).localeCompare(String(b.name || b.handle));
+      })
+    : [];
+
   root.innerHTML = `
     <div class="modal-backdrop" id="clog-backdrop">
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="clog-title">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.75rem">
-          <h2 id="clog-title" style="font-size:2rem">Log a 7×7 Run or Walk</h2>
+          <h2 id="clog-title" style="font-size:2rem">${adminMode ? 'Log Run / Walk for a Runner' : 'Log a 7×7 Run or Walk'}</h2>
           <button type="button" class="btn btn-sm btn-quiet" id="clog-close">Close</button>
         </div>
         <p style="color:var(--ink-2);font-size:.9rem;margin-bottom:1.1rem">
-          Connected Strava activities sync automatically. Use this anytime to manually check in a walk or run between Dec 21 and Dec 27.
+          ${
+            adminMode
+              ? 'Log a Dec 21–27 check-in on behalf of any enrolled runner. Paste their Strava activity URL to add a clickable View on Strava link, or drop a GPX/TCX file to auto-fill stats.'
+              : 'Connected Strava activities sync automatically. Use this anytime to log a walk or run between Dec 21 and Dec 27 (or drop a GPX/TCX file to auto-fill).'
+          }
         </p>
         <form id="clog-form">
+          ${
+            adminMode
+              ? `<div class="field">
+                  <label for="cl-target-handle">Runner</label>
+                  <select id="cl-target-handle" required>
+                    ${sortedMembers
+                      .map(
+                        (m) =>
+                          `<option value="${esc(m.handle)}">${esc(m.name || m.handle)} (@${esc(m.handle)})${m.stravaConnected ? '' : ' · Manual'}</option>`
+                      )
+                      .join('')}
+                  </select>
+                </div>`
+              : ''
+          }
+          <div class="field" style="background:var(--paper-2);border:1px dashed var(--rule-2);border-radius:8px;padding:.75rem .9rem;margin-bottom:.9rem">
+            <label for="cl-file" style="margin-bottom:.3rem">Auto-fill from GPX / TCX file (optional)</label>
+            <input id="cl-file" type="file" accept=".gpx,.tcx,.xml" style="font-size:.82rem">
+            <div id="cl-file-status" style="font-size:.78rem;color:var(--ink-2);margin-top:.3rem">Parses distance, duration, elevation, and date right in your browser.</div>
+          </div>
           <div class="field-row">
             <div class="field">
               <label for="cl-date">Challenge Day</label>
@@ -289,7 +323,7 @@ export function openChallengeLogModal({ units, onLogged }) {
           <div class="field-row">
             <div class="field">
               <label for="cl-dist">Distance (${isMetric ? 'km' : 'miles'})</label>
-              <input id="cl-dist" type="number" step="0.1" min="0.1" max="80" required value="${isMetric ? '11.3' : '7.0'}">
+              <input id="cl-dist" type="number" step="0.01" min="0.1" max="80" required value="${isMetric ? '11.3' : '7.0'}">
             </div>
             <div class="field">
               <label for="cl-min">Duration (minutes)</label>
@@ -306,10 +340,14 @@ export function openChallengeLogModal({ units, onLogged }) {
               <input id="cl-elev" type="number" min="0" max="30000" placeholder="250">
             </div>
           </div>
+          <div class="field">
+            <label for="cl-strava-url">Strava Activity Link (optional)</label>
+            <input id="cl-strava-url" type="url" maxlength="200" placeholder="https://www.strava.com/activities/1234567890">
+          </div>
           <div id="clog-err" style="color:var(--bib);font-size:.86rem;margin-bottom:.8rem" hidden></div>
           <div style="display:flex;gap:.6rem;justify-content:flex-end;margin-top:1rem">
             <button type="button" class="btn btn-quiet" id="clog-cancel">Cancel</button>
-            <button type="submit" class="btn btn-primary" id="clog-submit">Save Check-In</button>
+            <button type="submit" class="btn btn-primary" id="clog-submit">${adminMode ? 'Save Runner Check-In' : 'Save Check-In'}</button>
           </div>
         </form>
       </div>
@@ -323,6 +361,38 @@ export function openChallengeLogModal({ units, onLogged }) {
     if (e.target.id === 'clog-backdrop') close();
   };
 
+  root.querySelector('#cl-file')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    const statusEl = root.querySelector('#cl-file-status');
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = parseGpxOrTcx(text);
+      const distOut = isMetric ? +(parsed.miles * 1.609344).toFixed(2) : parsed.miles;
+      root.querySelector('#cl-dist').value = String(distOut);
+      root.querySelector('#cl-sport').value = parsed.sport === 'walk' ? 'walk' : 'run';
+      if (parsed.minutes) root.querySelector('#cl-min').value = String(parsed.minutes);
+      if (parsed.elevationFt > 0) {
+        const elevOut = isMetric ? Math.round(parsed.elevationFt / 3.28084) : parsed.elevationFt;
+        root.querySelector('#cl-elev').value = String(elevOut);
+      }
+      if (parsed.name) root.querySelector('#cl-name').value = parsed.name;
+
+      const dateSel = root.querySelector('#cl-date');
+      const hasDateOption = parsed.date && [...dateSel.options].some((o) => o.value === parsed.date);
+      if (hasDateOption) {
+        dateSel.value = parsed.date;
+        statusEl.textContent = `Auto-filled from ${file.name} (${distOut} ${isMetric ? 'km' : 'mi'} on ${parsed.date}).`;
+      } else {
+        statusEl.textContent = `Auto-filled stats from ${file.name} (${distOut} ${isMetric ? 'km' : 'mi'})—please double-check the Challenge Day.`;
+      }
+      statusEl.style.color = 'var(--moss)';
+    } catch (err) {
+      statusEl.textContent = err.message || 'Could not parse GPX/TCX file.';
+      statusEl.style.color = 'var(--bib)';
+    }
+  });
+
   root.querySelector('#clog-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = root.querySelector('#clog-submit');
@@ -333,6 +403,8 @@ export function openChallengeLogModal({ units, onLogged }) {
     const miles = isMetric ? rawDist / 1.609344 : rawDist;
     const rawElev = parseFloat(root.querySelector('#cl-elev').value) || 0;
     const elevationFt = isMetric ? Math.round(rawElev * 3.28084) : Math.round(rawElev);
+    const targetHandle = adminMode ? root.querySelector('#cl-target-handle')?.value || '' : '';
+    const stravaUrl = root.querySelector('#cl-strava-url')?.value.trim() || '';
 
     btn.disabled = true;
     btn.textContent = 'Saving…';
@@ -340,22 +412,27 @@ export function openChallengeLogModal({ units, onLogged }) {
       await apiFetch('/api/challenges/7x7/log', {
         method: 'POST',
         body: JSON.stringify({
+          ...(targetHandle ? { targetHandle } : {}),
           date: root.querySelector('#cl-date').value,
           sport: root.querySelector('#cl-sport').value,
           miles: +miles.toFixed(2),
           minutes: parseInt(root.querySelector('#cl-min').value, 10) || undefined,
           elevationFt,
           name: root.querySelector('#cl-name').value.trim(),
+          stravaUrl,
         }),
       });
       closeModal();
-      showToast('Check-in logged on the 7×7 board!', 'good');
+      showToast(
+        targetHandle ? `Check-in logged for @${esc(targetHandle)}!` : 'Check-in logged on the 7×7 board!',
+        'good'
+      );
       await onLogged();
     } catch (err) {
       errEl.textContent = err.message || 'Could not log activity.';
       errEl.hidden = false;
       btn.disabled = false;
-      btn.textContent = 'Save Check-In';
+      btn.textContent = adminMode ? 'Save Runner Check-In' : 'Save Check-In';
     }
   });
 }

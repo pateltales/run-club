@@ -100,6 +100,7 @@ export function renderChallengeView(root, ctx) {
     isSamplePreview,
     onToggleSample,
     onAdminRefreshAvatars,
+    onAdminLogForRunner,
     onJoinChallenge,
     onConnectStrava,
     onSyncNow,
@@ -217,7 +218,8 @@ export function renderChallengeView(root, ctx) {
               <button type="button" class="btn btn-quiet" id="chal-sample-btn">${isSamplePreview ? 'Back to Live Board' : 'Preview Sample Board'}</button>
               ${
                 isAdmin && !isSamplePreview
-                  ? `<button type="button" class="btn btn-quiet" id="chal-admin-avatars-btn">Refresh Strava Photos</button>`
+                  ? `<button type="button" class="btn btn-quiet" id="chal-admin-log-btn">Log for Runner</button>
+                     <button type="button" class="btn btn-quiet" id="chal-admin-avatars-btn">Refresh Strava Photos</button>`
                   : ''
               }
             </div>
@@ -530,6 +532,7 @@ export function renderChallengeView(root, ctx) {
   root.querySelector('#chal-copy-btn')?.addEventListener('click', onCopyLink);
   root.querySelector('#chal-sample-btn')?.addEventListener('click', onToggleSample);
   root.querySelector('#chal-empty-sample')?.addEventListener('click', onToggleSample);
+  root.querySelector('#chal-admin-log-btn')?.addEventListener('click', onAdminLogForRunner);
   root.querySelector('#chal-admin-avatars-btn')?.addEventListener('click', onAdminRefreshAvatars);
   root.querySelector('#chal-leave-btn')?.addEventListener('click', onLeaveChallenge);
 }

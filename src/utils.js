@@ -549,3 +549,159 @@ export function viewOnStravaHTML(url) {
   if (!isStravaActivityUrl(url)) return '';
   return `<a class="strava-view-link" href="${esc(safeUrl(url))}" target="_blank" rel="noopener">View on Strava</a>`;
 }
+
+function haversineMeters(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function localDateFromIso(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/**
+ * Parse a GPX or TCX XML file in the browser to auto-fill distance, duration,
+ * elevation gain, date, sport, and activity name.
+ */
+export function parseGpxOrTcx(xmlText) {
+  const parser = new DOMParser();
+  const xml = parser.parseFromString(String(xmlText || ''), 'application/xml');
+  if (xml.querySelector('parsererror')) {
+    throw new Error('Could not read XML file. Please upload a valid .gpx or .tcx file.');
+  }
+
+  const isTcx = xml.getElementsByTagName('TrainingCenterDatabase').length > 0 ||
+    xml.getElementsByTagName('Trackpoint').length > 0;
+
+  if (isTcx) {
+    const act = xml.getElementsByTagName('Activity')[0];
+    const sportAttr = act?.getAttribute('Sport') || '';
+    const sport = /walk|hik/i.test(sportAttr) ? 'walk' : 'run';
+    const notes = xml.getElementsByTagName('Notes')[0]?.textContent?.trim() || '';
+    const idIso = xml.getElementsByTagName('Id')[0]?.textContent?.trim() || '';
+
+    let distMeters = 0;
+    let totalSec = 0;
+    const laps = [...xml.getElementsByTagName('Lap')];
+    for (const lap of laps) {
+      distMeters += Number(lap.getElementsByTagName('DistanceMeters')[0]?.textContent) || 0;
+      totalSec += Number(lap.getElementsByTagName('TotalTimeSeconds')[0]?.textContent) || 0;
+    }
+
+    const tps = [...xml.getElementsByTagName('Trackpoint')];
+    let firstTime = idIso;
+    let lastTime = '';
+    let prevLat = null;
+    let prevLon = null;
+    let prevEle = null;
+    let computedDist = 0;
+    let elevGainM = 0;
+
+    for (const tp of tps) {
+      const t = tp.getElementsByTagName('Time')[0]?.textContent?.trim();
+      if (t) {
+        if (!firstTime) firstTime = t;
+        lastTime = t;
+      }
+      const pos = tp.getElementsByTagName('Position')[0];
+      if (pos) {
+        const lat = Number(pos.getElementsByTagName('LatitudeDegrees')[0]?.textContent);
+        const lon = Number(pos.getElementsByTagName('LongitudeDegrees')[0]?.textContent);
+        if (Number.isFinite(lat) && Number.isFinite(lon)) {
+          if (prevLat !== null) computedDist += haversineMeters(prevLat, prevLon, lat, lon);
+          prevLat = lat;
+          prevLon = lon;
+        }
+      }
+      const ele = Number(tp.getElementsByTagName('AltitudeMeters')[0]?.textContent);
+      if (Number.isFinite(ele)) {
+        if (prevEle !== null && ele - prevEle > 1.5) elevGainM += ele - prevEle;
+        prevEle = ele;
+      }
+    }
+
+    if (distMeters <= 0) distMeters = computedDist;
+    if (totalSec <= 0 && firstTime && lastTime) {
+      totalSec = Math.max(0, (Date.parse(lastTime) - Date.parse(firstTime)) / 1000);
+    }
+
+    const miles = +(distMeters / 1609.344).toFixed(2);
+    if (!miles || miles <= 0) throw new Error('No distance data found in TCX file.');
+    return {
+      name: notes.slice(0, 120),
+      date: firstTime ? localDateFromIso(firstTime) : '',
+      sport,
+      miles,
+      minutes: totalSec > 0 ? Math.max(1, Math.round(totalSec / 60)) : undefined,
+      elevationFt: Math.round(elevGainM * 3.28084),
+    };
+  }
+
+  // GPX parsing
+  const trk = xml.getElementsByTagName('trk')[0];
+  const name =
+    trk?.getElementsByTagName('name')[0]?.textContent?.trim() ||
+    xml.getElementsByTagName('name')[0]?.textContent?.trim() ||
+    '';
+  const typeTxt = trk?.getElementsByTagName('type')[0]?.textContent?.trim() || '';
+  const sport = /walk|hik/i.test(typeTxt) ? 'walk' : 'run';
+
+  const pts = [...xml.getElementsByTagName('trkpt')];
+  if (!pts.length) {
+    throw new Error('No GPS trackpoints found in GPX file.');
+  }
+
+  let distMeters = 0;
+  let elevGainM = 0;
+  let prevLat = null;
+  let prevLon = null;
+  let prevEle = null;
+  let firstTime = '';
+  let lastTime = '';
+
+  for (const pt of pts) {
+    const lat = Number(pt.getAttribute('lat'));
+    const lon = Number(pt.getAttribute('lon'));
+    if (Number.isFinite(lat) && Number.isFinite(lon)) {
+      if (prevLat !== null) distMeters += haversineMeters(prevLat, prevLon, lat, lon);
+      prevLat = lat;
+      prevLon = lon;
+    }
+    const eleTxt = pt.getElementsByTagName('ele')[0]?.textContent;
+    if (eleTxt != null && eleTxt !== '') {
+      const ele = Number(eleTxt);
+      if (Number.isFinite(ele)) {
+        if (prevEle !== null && ele - prevEle > 1.5) elevGainM += ele - prevEle;
+        prevEle = ele;
+      }
+    }
+    const t = pt.getElementsByTagName('time')[0]?.textContent?.trim();
+    if (t) {
+      if (!firstTime) firstTime = t;
+      lastTime = t;
+    }
+  }
+
+  const miles = +(distMeters / 1609.344).toFixed(2);
+  if (!miles || miles <= 0) throw new Error('Could not compute distance from GPX trackpoints.');
+  const totalSec =
+    firstTime && lastTime ? Math.max(0, (Date.parse(lastTime) - Date.parse(firstTime)) / 1000) : 0;
+
+  return {
+    name: name.slice(0, 120),
+    date: firstTime ? localDateFromIso(firstTime) : '',
+    sport,
+    miles,
+    minutes: totalSec > 0 ? Math.max(1, Math.round(totalSec / 60)) : undefined,
+    elevationFt: Math.round(elevGainM * 3.28084),
+  };
+}

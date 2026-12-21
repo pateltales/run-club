@@ -844,9 +844,29 @@ app.post('/api/challenges/7x7/sync', requireAuth, async (req, res) => {
 
 app.post('/api/challenges/7x7/log', requireAuth, async (req, res) => {
   try {
-    const snap = await db.collection('profiles').where('ownerId', '==', req.user.uid).limit(1).get();
-    if (snap.empty) return res.status(400).json({ error: 'Create your runner profile first.' });
-    const profile = snap.docs[0].data();
+    const requestedHandle = String(req.body?.targetHandle || '').trim().toLowerCase();
+    let profile;
+    let targetUid;
+
+    if (requestedHandle) {
+      if (!(await isClubAdmin(req.user))) {
+        return res.status(403).json({ error: 'Admin access required to log for another runner.' });
+      }
+      if (!HANDLE_RE.test(requestedHandle)) {
+        return res.status(400).json({ error: 'Invalid runner handle.' });
+      }
+      const pSnap = await db.collection('profiles').doc(requestedHandle).get();
+      if (!pSnap.exists) {
+        return res.status(404).json({ error: `Runner @${requestedHandle} not found.` });
+      }
+      profile = pSnap.data();
+      targetUid = profile.ownerId;
+    } else {
+      const snap = await db.collection('profiles').where('ownerId', '==', req.user.uid).limit(1).get();
+      if (snap.empty) return res.status(400).json({ error: 'Create your runner profile first.' });
+      profile = snap.docs[0].data();
+      targetUid = req.user.uid;
+    }
     const handle = profile.handle;
 
     const date = String(req.body?.date || '').trim();
@@ -862,13 +882,25 @@ app.post('/api/challenges/7x7/log', requireAuth, async (req, res) => {
     const elevationFt = Math.max(0, Math.min(30000, Math.round(Number(req.body?.elevationFt) || 0)));
     const name = String(req.body?.name || (sport === 'walk' ? '7x7 Walk' : '7x7 Run')).trim().slice(0, 120);
 
+    let stravaUrl = '';
+    const rawStravaUrl = String(req.body?.stravaUrl || '').trim();
+    if (rawStravaUrl) {
+      const m = rawStravaUrl.match(/^https:\/\/(?:www\.)?strava\.com\/activities\/(\d+)/i);
+      if (!m) {
+        return res.status(400).json({
+          error: 'Strava link must be an activity URL like https://www.strava.com/activities/1234567890.',
+        });
+      }
+      stravaUrl = `https://www.strava.com/activities/${m[1]}`;
+    }
+
     const logRef = db.collection('activityLogs').doc(handle);
     const logSnap = await logRef.get();
     const prevLog = logSnap.exists
       ? logSnap.data()
       : {
           handle,
-          ownerId: req.user.uid,
+          ownerId: targetUid,
           isPublic: profile.isPublic !== false,
           athlete: { name: profile.name || handle, city: profile.basedIn || '', state: '', country: '' },
           activities: [],
@@ -888,7 +920,7 @@ app.post('/api/challenges/7x7/log', requireAuth, async (req, res) => {
       elevation_gain_ft: elevationFt,
       is_race: false,
       kudos: 0,
-      strava_url: '',
+      strava_url: stravaUrl,
     };
 
     const activities = [entry, ...(prevLog.activities || [])]
@@ -909,13 +941,13 @@ app.post('/api/challenges/7x7/log', requireAuth, async (req, res) => {
       { merge: true }
     );
 
-    // Ensure enrolled & update challenge7x7/{uid}
+    // Ensure enrolled & update challenge7x7/{targetUid}
     const stats = compute7x7Stats(activities);
-    const ref = db.collection('challenge7x7').doc(req.user.uid);
+    const ref = db.collection('challenge7x7').doc(targetUid);
     const existing = await ref.get();
     const memberDoc = {
       challengeId: CHALLENGE_7X7.id,
-      uid: req.user.uid,
+      uid: targetUid,
       handle,
       name: profile.name || handle,
       basedIn: profile.basedIn || '',
