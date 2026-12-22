@@ -62,7 +62,7 @@ export function openActivityShareModal({
   activity,
   profile = {},
   units: initialUnits = 'imperial',
-  clubName = 'Run Club',
+  clubName = 'SLUUP Run Club',
 } = {}) {
   if (!activity) return;
   const modalRoot = document.getElementById('modal-root');
@@ -475,7 +475,7 @@ export function openYearRoutesModal({
   sportMeta = null,
   profile = {},
   units: initialUnits = 'imperial',
-  clubName = 'Run Club',
+  clubName = 'SLUUP Run Club',
 } = {}) {
   const modalRoot = document.getElementById('modal-root');
   if (!modalRoot) return;

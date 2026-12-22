@@ -337,7 +337,7 @@ function drawBrandHeader(ctx, { x, y, w, clubName, rightText, palette, bandColor
     ctx.font = `900 36px ${DISPLAY_FONT}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(clubName || 'RUN CLUB').toUpperCase(), x + 24, y + 34);
+    ctx.fillText(String(clubName || 'SLUUP RUN CLUB').toUpperCase(), x + 24, y + 34);
 
     ctx.font = `700 22px ${TEXT_FONT}`;
     ctx.textAlign = 'right';
@@ -357,7 +357,7 @@ function drawBrandHeader(ctx, { x, y, w, clubName, rightText, palette, bandColor
   ctx.font = `900 44px ${DISPLAY_FONT}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(String(clubName || 'RUN CLUB').toUpperCase(), x + 32, y + 23);
+  ctx.fillText(String(clubName || 'SLUUP RUN CLUB').toUpperCase(), x + 32, y + 23);
 
   ctx.fillStyle = palette.ink2;
   ctx.font = `600 22px ${TEXT_FONT}`;
@@ -731,7 +731,7 @@ export async function renderActivityRouteCard(canvas, opts = {}) {
     activity = {},
     profile = {},
     units = 'imperial',
-    clubName = 'Run Club',
+    clubName = 'SLUUP Run Club',
     format = 'sticker',
     theme = 'light_ink',
     photoImg = null,
@@ -768,8 +768,8 @@ export async function renderActivityRouteCard(canvas, opts = {}) {
   const handle = profile?.handle ? `@${profile.handle}` : '';
   const footerLeft =
     showHandle && handle
-      ? `${handle}  ·  ${clubName || 'Run Club'}`
-      : clubName || 'Run Club';
+      ? `${handle}  ·  ${clubName || 'SLUUP Run Club'}`
+      : clubName || 'SLUUP Run Club';
 
   drawCardBackground(ctx, W, H, effectiveTheme, palette, photoImg, isSticker);
 
@@ -1218,7 +1218,7 @@ export async function renderYearOfRoutesCard(canvas, opts = {}) {
     sportMeta = null,
     profile = {},
     units = 'imperial',
-    clubName = 'Run Club',
+    clubName = 'SLUUP Run Club',
     format = 'sticker',
     theme = 'light_ink',
     photoImg = null,
@@ -1288,7 +1288,7 @@ export async function renderYearOfRoutesCard(canvas, opts = {}) {
       : 'YEAR OF ROUTES';
   const handle = profile?.handle ? `@${profile.handle}` : '';
   const footerLeft =
-    showHandle && handle ? `${handle}  ·  ${clubName || 'Run Club'}` : clubName || 'Run Club';
+    showHandle && handle ? `${handle}  ·  ${clubName || 'SLUUP Run Club'}` : clubName || 'SLUUP Run Club';
 
   const distStatStr =
     totalDistDisp >= 100
@@ -1472,9 +1472,9 @@ export function buildRouteCaption({
   totalDistLabel = '',
   profile = {},
   units = 'imperial',
-  clubName = 'Run Club',
+  clubName = 'SLUUP Run Club',
 } = {}) {
-  const club = clubName || 'Run Club';
+  const club = clubName || 'SLUUP Run Club';
   const handle = profile?.handle ? `@${profile.handle}` : '';
 
   if (mode === 'year') {

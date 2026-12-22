@@ -75,8 +75,9 @@ img { display:block; max-width:100%; }
 .wordmark {
   font-family:var(--display); font-weight:900; font-size:1.55rem; text-transform:uppercase;
   text-decoration:none; letter-spacing:.02em; line-height:1; display:inline-flex; align-items:center; gap:.45rem;
+  white-space:nowrap; flex-shrink:0;
 }
-.wordmark .dot { width:9px; height:9px; border-radius:50%; background:var(--accent); display:inline-block; }
+.wordmark .dot { width:9px; height:9px; border-radius:50%; background:var(--accent); display:inline-block; flex-shrink:0; }
 .nav-links { display:flex; gap:1.25rem; margin-right:auto; margin-left:.75rem; }
 .nav-links a, .nav-links button {
   background:none; border:0; font:500 .9rem var(--text); color:var(--ink-2);
@@ -606,6 +607,7 @@ footer a { color:var(--ink); font-weight:600; text-underline-offset:3px; }
   .board-bar-wrap { display:none; }
 }
 @media (max-width:560px) {
+  .wordmark { font-size:1.25rem; }
   .field-row { grid-template-columns:1fr; }
   .yr-stats { grid-template-columns:repeat(2,1fr); }
   .yr-months { gap:3px; height:190px; }

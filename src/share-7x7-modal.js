@@ -44,7 +44,7 @@ export function openShare7x7Modal(opts) {
     dailyTargetMiles = 7,
     totalTargetMiles = 49,
     units: initialUnits = 'imperial',
-    clubName = 'Run Club',
+    clubName = 'SLUUP Run Club',
   } = opts;
 
   const modalRoot = document.getElementById('modal-root');

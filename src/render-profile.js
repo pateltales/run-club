@@ -67,7 +67,7 @@ export function renderProfileView(root, ctx) {
     races: rawRaces,
     photos: rawPhotos,
     challengeMember = null,
-    clubName = 'Run Club',
+    clubName = 'SLUUP Run Club',
     units,
     isOwner,
     isDemoPreview,

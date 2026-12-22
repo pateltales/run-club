@@ -39,7 +39,7 @@ const adminApp = getApps().length
 const adminAuth = getAdminAuth(adminApp);
 const db = getAdminFirestore(adminApp, firebaseConfig.firestoreDatabaseId);
 
-const CLUB_NAME = (process.env.CLUB_NAME || 'Run Club').trim();
+const CLUB_NAME = (process.env.CLUB_NAME || 'SLUUP Run Club').trim();
 const CLUB_INVITE_CODE = (process.env.CLUB_INVITE_CODE || '').trim();
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || 'shubpate@gmail.com').trim().toLowerCase();
 const HANDLE_RE = /^[a-z0-9][a-z0-9_-]{1,29}$/;

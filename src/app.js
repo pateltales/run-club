@@ -29,7 +29,7 @@ import {
 } from './utils.js';
 
 const state = {
-  config: { clubName: 'Run Club', inviteRequired: false, stravaConfigured: false },
+  config: { clubName: 'SLUUP Run Club', inviteRequired: false, stravaConfigured: false },
   user: null,
   isAdmin: false,
   myProfile: null,

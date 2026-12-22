@@ -424,7 +424,7 @@ function drawBrandHeader(ctx, { x, y, w, clubName, rightText, palette, bandColor
     ctx.font = `900 36px ${DISPLAY_FONT}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(clubName || 'RUN CLUB').toUpperCase(), x + 24, y + 34);
+    ctx.fillText(String(clubName || 'SLUUP RUN CLUB').toUpperCase(), x + 24, y + 34);
 
     ctx.font = `700 22px ${TEXT_FONT}`;
     ctx.textAlign = 'right';
@@ -445,7 +445,7 @@ function drawBrandHeader(ctx, { x, y, w, clubName, rightText, palette, bandColor
   ctx.font = `900 44px ${DISPLAY_FONT}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(String(clubName || 'RUN CLUB').toUpperCase(), x + 32, y + 23);
+  ctx.fillText(String(clubName || 'SLUUP RUN CLUB').toUpperCase(), x + 32, y + 23);
 
   ctx.fillStyle = palette.ink2;
   ctx.font = `600 23px ${TEXT_FONT}`;
@@ -546,7 +546,7 @@ function siteHostLabel(clubName) {
   if (typeof window !== 'undefined' && window.location?.host && !/^(localhost|127\.0\.0\.1)/i.test(window.location.host)) {
     return `${window.location.host}/7x7`;
   }
-  return `${clubName || 'Run Club'} · /7x7`;
+  return `${clubName || 'SLUUP Run Club'} · /7x7`;
 }
 
 function resolveThemeForFormat(theme, formatId, photoImg) {
@@ -569,7 +569,7 @@ export async function renderPersonal7x7Card(canvas, opts) {
     dailyTargetMiles = 7,
     totalTargetMiles = 49,
     units = 'imperial',
-    clubName = 'Run Club',
+    clubName = 'SLUUP Run Club',
     format = 'sticker',
     theme = 'light_ink',
     photoImg = null,
@@ -678,7 +678,7 @@ export async function renderPersonal7x7Card(canvas, opts) {
     let cy = 88;
     ctx.fillStyle = palette.accent;
     ctx.font = `700 24px ${TEXT_FONT}`;
-    ctx.fillText(`●  ${String(clubName || 'RUN CLUB').toUpperCase()}  ·  7×7 CHALLENGE`, cx, cy);
+    ctx.fillText(`●  ${String(clubName || 'SLUUP RUN CLUB').toUpperCase()}  ·  7×7 CHALLENGE`, cx, cy);
     cy += 42;
 
     // 2. Runner name & status
@@ -1246,7 +1246,7 @@ export async function renderCrew7x7Card(canvas, opts) {
     todayIso,
     totalTargetMiles = 49,
     units = 'imperial',
-    clubName = 'Run Club',
+    clubName = 'SLUUP Run Club',
     format = 'sticker',
     theme = 'light_ink',
     photoImg = null,
@@ -1351,7 +1351,7 @@ export async function renderCrew7x7Card(canvas, opts) {
     let cy = manyRunners ? 56 : 72;
     ctx.fillStyle = palette.accent;
     ctx.font = `700 22px ${TEXT_FONT}`;
-    ctx.fillText(`●  ${String(clubName || 'RUN CLUB').toUpperCase()}  ·  7×7 CREW`, cx, cy);
+    ctx.fillText(`●  ${String(clubName || 'SLUUP RUN CLUB').toUpperCase()}  ·  7×7 CREW`, cx, cy);
     cy += 32;
 
     ctx.fillStyle = palette.ink2;

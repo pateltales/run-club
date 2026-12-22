@@ -498,7 +498,7 @@ export function renderChallengeView(root, ctx) {
       dailyTargetMiles: DAILY_TARGET_MILES,
       totalTargetMiles: TOTAL_TARGET_MILES,
       units,
-      clubName: config.clubName || 'Run Club',
+      clubName: config.clubName || 'SLUUP Run Club',
     });
   }
 
