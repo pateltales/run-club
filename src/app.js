@@ -35,7 +35,6 @@ const state = {
   myProfile: null,
   units: 'imperial',
   route: { kind: 'crew', handle: null },
-  challengeSamplePreview: false,
 };
 
 const rootEl = document.getElementById('app-root');
@@ -426,11 +425,6 @@ async function renderChallenge() {
       myProfile: state.myProfile,
       isAdmin: state.isAdmin,
       config: state.config,
-      isSamplePreview: state.challengeSamplePreview,
-      onToggleSample: () => {
-        state.challengeSamplePreview = !state.challengeSamplePreview;
-        renderChallenge();
-      },
       onAdminRefreshAvatars: async () => {
         try {
           showToast('Refreshing Strava profile photos for the crew…');
@@ -447,7 +441,6 @@ async function renderChallenge() {
           adminMode: true,
           members,
           onLogged: async () => {
-            state.challengeSamplePreview = false;
             await renderChallenge();
           },
         });
@@ -459,7 +452,6 @@ async function renderChallenge() {
               method: 'POST',
               body: JSON.stringify({ handle: state.myProfile.handle }),
             });
-            state.challengeSamplePreview = false;
             showToast(`You're in the 7×7 Challenge!`, 'good');
             await renderChallenge();
           } catch (err) {
@@ -475,7 +467,6 @@ async function renderChallenge() {
           onCreated: async (newProfile) => {
             state.myProfile = newProfile;
             state.units = newProfile.units || state.units;
-            state.challengeSamplePreview = false;
             updateNavUI();
             if (state.config.stravaConfigured) {
               await startStravaFrom7x7(newProfile.handle);
@@ -503,7 +494,6 @@ async function renderChallenge() {
         openChallengeLogModal({
           units: state.units,
           onLogged: async () => {
-            state.challengeSamplePreview = false;
             await renderChallenge();
           },
         });

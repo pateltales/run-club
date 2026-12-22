@@ -14,7 +14,6 @@ import {
 } from './utils.js';
 import { openShare7x7Modal } from './share-7x7-modal.js';
 import {
-  buildSampleReactions,
   renderCrewCheersFeedHTML,
   renderReactionStripHTML,
   wireReactionInteractions,
@@ -33,69 +32,6 @@ export const CHALLENGE_DATES = [
 export const DAILY_TARGET_MILES = 7;
 export const TOTAL_TARGET_MILES = 49;
 
-export function buildSample7x7Members() {
-  const mk = (handle, name, basedIn, stravaConnected, dailyMiles, elev) => {
-    const days = {};
-    let totalMiles = 0;
-    let daysCompleted = 0;
-    let cur = 0;
-    let bestStreak = 0;
-    let biggestDayMiles = 0;
-    let biggestDayDate = '';
-
-    CHALLENGE_DATES.forEach(({ iso }, i) => {
-      const m = dailyMiles[i] || 0;
-      const done = Math.round(m * 10) / 10 >= 7;
-      days[iso] = {
-        miles: m,
-        runMiles: m,
-        walkMiles: 0,
-        count: m > 0 ? 1 : 0,
-        completed: done,
-        activities: m > 0 ? [{ name: m >= 7 ? 'Morning 7x7 Miles' : 'Lunch Shakeout', miles: m, sport: 'run', url: '' }] : [],
-      };
-      totalMiles += m;
-      if (done) {
-        daysCompleted += 1;
-        cur += 1;
-        if (cur > bestStreak) bestStreak = cur;
-      } else {
-        cur = 0;
-      }
-      if (m > biggestDayMiles) {
-        biggestDayMiles = m;
-        biggestDayDate = iso;
-      }
-    });
-
-    return {
-      uid: `sample-${handle}`,
-      handle,
-      name,
-      basedIn,
-      stravaConnected,
-      isPublic: true,
-      days,
-      totalMiles: +totalMiles.toFixed(2),
-      daysCompleted,
-      bestStreak,
-      totalElevationFt: elev,
-      biggestDayMiles,
-      biggestDayDate,
-      finished49: daysCompleted === 7 && totalMiles >= 48.95,
-    };
-  };
-
-  return [
-    mk('shubham', 'Shubham Patel', 'Seattle', true, [7.2, 7.5, 8.1, 7.0, 0, 0, 0], 1840),
-    mk('maya', 'Maya Lin', 'Bellevue', true, [7.1, 7.0, 7.4, 7.2, 0, 0, 0], 1220),
-    mk('devon', 'Devon Brooks', 'Seattle', true, [8.4, 7.1, 5.2, 7.3, 0, 0, 0], 2410),
-    mk('priya', 'Priya Nair', 'Redmond', true, [7.0, 7.0, 7.1, 4.3, 0, 0, 0], 890),
-    mk('carlos', 'Carlos Mendez', 'Tacoma', false, [7.3, 4.5, 7.0, 0, 0, 0, 0], 610),
-    mk('hannah', 'Hannah Cho', 'Seattle', true, [7.0, 7.2, 0, 7.1, 0, 0, 0], 1105),
-  ];
-}
-
 export function renderChallengeView(root, ctx) {
   const {
     members: rawMembers,
@@ -105,8 +41,6 @@ export function renderChallengeView(root, ctx) {
     myProfile,
     isAdmin,
     config,
-    isSamplePreview,
-    onToggleSample,
     onAdminRefreshAvatars,
     onAdminLogForRunner,
     onJoinChallenge,
@@ -125,14 +59,12 @@ export function renderChallengeView(root, ctx) {
   const dailyTargetDisp = isMetric ? '11.3 km (7 mi)' : '7 mi';
   const totalTargetDisp = isMetric ? '78.9 km (49 mi)' : '49 mi';
 
-  const members = isSamplePreview ? buildSample7x7Members() : rawMembers;
+  const members = rawMembers;
   const myEntry = user ? rawMembers.find((m) => m.uid === user.uid) : null;
-  const activeReactions = isSamplePreview
-    ? buildSampleReactions('challenge7x7')
-    : reactionDoc || { scope: 'challenge7x7', targets: {}, cheers: [] };
+  const activeReactions = reactionDoc || { scope: 'challenge7x7', targets: {}, cheers: [] };
 
   // Determine current challenge phase based on local calendar date
-  const todayIso = isSamplePreview ? '2026-12-24' : isoLocal(new Date());
+  const todayIso = isoLocal(new Date());
   const firstIso = CHALLENGE_DATES[0].iso;
   const lastIso = CHALLENGE_DATES[CHALLENGE_DATES.length - 1].iso;
   const activeDayIndex = CHALLENGE_DATES.findIndex((d) => d.iso === todayIso);
@@ -203,7 +135,6 @@ export function renderChallengeView(root, ctx) {
           <div>
             <div style="display:flex;align-items:center;gap:.65rem;flex-wrap:wrap;margin-bottom:.85rem">
               ${statusPill}
-              ${isSamplePreview ? '<span class="badge demo">Sample Preview Data</span>' : ''}
             </div>
             <h1>The 7×7 Challenge</h1>
             <p class="lede">
@@ -228,9 +159,8 @@ export function renderChallengeView(root, ctx) {
               }
               <button type="button" class="btn" id="chal-share-card-btn">Share IG Card</button>
               <button type="button" class="btn btn-quiet" id="chal-copy-btn">Copy Invite Link</button>
-              <button type="button" class="btn btn-quiet" id="chal-sample-btn">${isSamplePreview ? 'Back to Live Board' : 'Preview Sample Board'}</button>
               ${
-                isAdmin && !isSamplePreview
+                isAdmin
                   ? `<button type="button" class="btn btn-quiet" id="chal-admin-log-btn">Log for Runner</button>
                      <button type="button" class="btn btn-quiet" id="chal-admin-avatars-btn">Refresh Strava Photos</button>`
                   : ''
@@ -324,7 +254,6 @@ export function renderChallengeView(root, ctx) {
                       ? stravaConnectButtonHTML({ href: '/api/strava/login?returnTo=%2F7x7' })
                       : `<button type="button" class="btn btn-primary" id="chal-empty-join">Join the 7×7 Challenge</button>`
                   }
-                  <button type="button" class="btn btn-quiet" id="chal-empty-sample">Preview Sample Board</button>
                 </div>
               </div>`
             : `<div class="chal-matrix-wrap">
@@ -346,7 +275,7 @@ export function renderChallengeView(root, ctx) {
         }
 
         ${
-          myEntry && !isSamplePreview
+          myEntry
             ? `<div style="margin-top:1.4rem;display:flex;justify-content:flex-end">
                 <button type="button" class="btn btn-sm btn-quiet" id="chal-leave-btn">Leave Challenge</button>
               </div>`
@@ -362,8 +291,7 @@ export function renderChallengeView(root, ctx) {
           uid: user?.uid,
           isAdmin,
           scope: 'challenge7x7',
-          onSignInHint: !user && !isSamplePreview,
-          isSamplePreview,
+          onSignInHint: !user,
         })}
       </div>
     </section>
@@ -442,7 +370,7 @@ export function renderChallengeView(root, ctx) {
         const totalDisp = convertMiles(m.totalMiles || 0, units);
         const targetDisp = convertMiles(TOTAL_TARGET_MILES, units);
         const pct = Math.min(100, Math.round(((m.totalMiles || 0) / TOTAL_TARGET_MILES) * 100));
-        const profileHref = isSamplePreview ? '/preview' : `/@${esc(m.handle)}`;
+        const profileHref = `/@${esc(m.handle)}`;
 
         const cells = CHALLENGE_DATES.map((d) => {
           const cell = m.days?.[d.iso] || { miles: 0, completed: false, activities: [] };
@@ -498,7 +426,6 @@ export function renderChallengeView(root, ctx) {
           reactionDoc: currentReactions,
           uid: user?.uid,
           compact: true,
-          isSamplePreview,
         });
         return `<tr class="${isMe ? 'me-row' : ''}">
           <td class="col-rank">${idx + 1}</td>
@@ -563,9 +490,9 @@ export function renderChallengeView(root, ctx) {
   function openShare({ initialCard, initialMemberHandle } = {}) {
     openShare7x7Modal({
       members,
-      myEntry: isSamplePreview ? null : myEntry,
-      initialCard: initialCard || (!isSamplePreview && myEntry ? 'personal' : 'crew'),
-      initialMemberHandle: initialMemberHandle || (!isSamplePreview && myEntry ? myEntry.handle : null),
+      myEntry,
+      initialCard: initialCard || (myEntry ? 'personal' : 'crew'),
+      initialMemberHandle: initialMemberHandle || (myEntry ? myEntry.handle : null),
       dates: CHALLENGE_DATES,
       todayIso,
       dailyTargetMiles: DAILY_TARGET_MILES,
@@ -582,12 +509,11 @@ export function renderChallengeView(root, ctx) {
     reactionDoc: activeReactions,
     user,
     isAdmin,
-    isSamplePreview,
     targetsList: members.map((m) => ({
       targetKey: `runner:${m.handle}`,
       targetName: m.name || m.handle,
     })),
-    onSignInHint: !user && !isSamplePreview,
+    onSignInHint: !user,
     onRequireSignIn,
     onNavigate,
   });
@@ -611,8 +537,6 @@ export function renderChallengeView(root, ctx) {
   root.querySelector('#chal-log-btn')?.addEventListener('click', onOpenLogModal);
   root.querySelector('#chal-share-card-btn')?.addEventListener('click', () => openShare());
   root.querySelector('#chal-copy-btn')?.addEventListener('click', onCopyLink);
-  root.querySelector('#chal-sample-btn')?.addEventListener('click', onToggleSample);
-  root.querySelector('#chal-empty-sample')?.addEventListener('click', onToggleSample);
   root.querySelector('#chal-admin-log-btn')?.addEventListener('click', onAdminLogForRunner);
   root.querySelector('#chal-admin-avatars-btn')?.addEventListener('click', onAdminRefreshAvatars);
   root.querySelector('#chal-leave-btn')?.addEventListener('click', onLeaveChallenge);
