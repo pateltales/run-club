@@ -1304,20 +1304,26 @@ export async function renderCrew7x7Card(canvas, opts) {
   const sortedBoard = [...members].sort(
     (a, b) => (b.daysCompleted || 0) - (a.daysCompleted || 0) || (b.totalMiles || 0) - (a.totalMiles || 0)
   );
-  const topCount = fmt.id === 'story' ? 5 : fmt.id === 'feed' ? 4 : isSticker && effectiveTheme !== 'tyvek' ? 4 : 3;
-  const topRunners = sortedBoard.slice(0, topCount);
+  // Show everyone participating who has logged > 0 distance (exclude runners at 0)
+  const activeRunners = sortedBoard.filter((m) => (Number(m.totalMiles) || 0) > 0);
 
-  // Preload top runner avatars in parallel
-  const topAvatars = await Promise.all(
-    topRunners.map((m) => {
+  // Preload avatars for all active runners in parallel
+  const activeAvatars = await Promise.all(
+    activeRunners.map((m) => {
       const src = resolveAvatarSrc(m.avatarUrl);
       return src ? loadCanvasImage(src) : Promise.resolve(null);
     })
   );
 
-  const distLeader = [...members].sort((a, b) => (b.totalMiles || 0) - (a.totalMiles || 0))[0];
-  const bigDayLeader = [...members].sort((a, b) => (b.biggestDayMiles || 0) - (a.biggestDayMiles || 0))[0];
-  const elevLeader = [...members].sort((a, b) => (b.totalElevationFt || 0) - (a.totalElevationFt || 0))[0];
+  const distLeader = activeRunners.length
+    ? [...activeRunners].sort((a, b) => (b.totalMiles || 0) - (a.totalMiles || 0))[0]
+    : null;
+  const bigDayLeader = activeRunners.length
+    ? [...activeRunners].sort((a, b) => (b.biggestDayMiles || 0) - (a.biggestDayMiles || 0))[0]
+    : null;
+  const elevLeader = activeRunners.length
+    ? [...activeRunners].sort((a, b) => (b.totalElevationFt || 0) - (a.totalElevationFt || 0))[0]
+    : null;
 
   const statusText = isBefore
     ? 'DEC 21–27 · STARTING SOON'
@@ -1329,9 +1335,10 @@ export async function renderCrew7x7Card(canvas, opts) {
 
   // ── PURE STRAVA-STYLE TRANSPARENT CREW OVERLAY (White Ink / Dark Ink, zero boxes) ──
   if (isSticker && effectiveTheme !== 'tyvek') {
-    const padX = 72;
+    const padX = 68;
     const cw = W - padX * 2;
     const cx = W / 2;
+    const manyRunners = activeRunners.length >= 6;
 
     ctx.save();
     ctx.shadowColor = palette.shadowColor || 'rgba(0, 0, 0, 0.56)';
@@ -1341,88 +1348,73 @@ export async function renderCrew7x7Card(canvas, opts) {
     ctx.textBaseline = 'top';
 
     // 1. Minimal eyebrow
-    let cy = 74;
+    let cy = manyRunners ? 56 : 72;
     ctx.fillStyle = palette.accent;
-    ctx.font = `700 23px ${TEXT_FONT}`;
+    ctx.font = `700 22px ${TEXT_FONT}`;
     ctx.fillText(`●  ${String(clubName || 'RUN CLUB').toUpperCase()}  ·  7×7 CREW`, cx, cy);
-    cy += 36;
+    cy += 32;
 
     ctx.fillStyle = palette.ink2;
-    ctx.font = `600 22px ${TEXT_FONT}`;
+    ctx.font = `600 21px ${TEXT_FONT}`;
     ctx.fillText(statusText, cx, cy);
-    cy += 48;
+    cy += manyRunners ? 36 : 46;
 
     // 2. Giant centered Crew Total
+    const gmSize = manyRunners ? 150 : 178;
+    const sufSize = manyRunners ? 50 : 56;
     const gmStr = num(convertMiles(groupMilesRaw, units), 1);
     const goalSuffix = ` / ${num(Math.round(convertMiles(groupGoalRaw, units)))} ${uShort.toUpperCase()}`;
-    ctx.font = `900 184px ${DISPLAY_FONT}`;
+    ctx.font = `900 ${gmSize}px ${DISPLAY_FONT}`;
     const gmW = ctx.measureText(gmStr).width;
-    ctx.font = `800 58px ${DISPLAY_FONT}`;
+    ctx.font = `800 ${sufSize}px ${DISPLAY_FONT}`;
     const sufW = ctx.measureText(goalSuffix).width;
     const startX = cx - (gmW + sufW) / 2;
 
     ctx.textAlign = 'left';
     ctx.fillStyle = palette.ink;
-    ctx.font = `900 184px ${DISPLAY_FONT}`;
+    ctx.font = `900 ${gmSize}px ${DISPLAY_FONT}`;
     ctx.fillText(gmStr, startX, cy - 10);
 
     ctx.fillStyle = palette.accent;
-    ctx.font = `800 58px ${DISPLAY_FONT}`;
-    ctx.fillText(goalSuffix, startX + gmW, cy + 88);
-    cy += 174;
+    ctx.font = `800 ${sufSize}px ${DISPLAY_FONT}`;
+    ctx.fillText(goalSuffix, startX + gmW, cy + (manyRunners ? 70 : 84));
+    cy += manyRunners ? 142 : 168;
 
     // 3. Sleek hairline progress bar
-    drawProgressBar(ctx, padX + 36, cy, cw - 72, 12, groupPct, palette, 7);
-    cy += 34;
+    drawProgressBar(ctx, padX + 36, cy, cw - 72, 11, groupPct, palette, 7);
+    cy += 28;
 
     // 4. Centered KPI summary line
     ctx.textAlign = 'center';
     ctx.fillStyle = palette.ink2;
     const crewSubLine = `${participantCount} RUNNERS   ·   ${isLive ? `${todayDoneCount}/${participantCount} DONE TODAY` : `${totalCheckins}/${totalPossible} DAYS HIT`}   ·   ${groupPct}%`;
-    fitFontSize(ctx, crewSubLine, 700, 23, 18, TEXT_FONT, cw);
+    fitFontSize(ctx, crewSubLine, 700, 22, 17, TEXT_FONT, cw);
     ctx.fillText(crewSubLine, cx, cy);
-    cy += 50;
+    cy += manyRunners ? 38 : 46;
 
-    // 5. Box-free top runners list separated only by subtle hairlines
-    const rowH = 82;
-    topRunners.forEach((m, i) => {
-      if (i > 0) {
-        ctx.save();
-        ctx.strokeStyle = palette.border;
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(padX + 12, cy);
-        ctx.lineTo(padX + cw - 12, cy);
-        ctx.stroke();
-        ctx.restore();
-      }
-      drawCrewRowContent(ctx, {
-        x: padX,
-        y: cy,
-        w: cw,
-        h: rowH,
-        rank: i + 1,
-        member: m,
-        avatarImg: topAvatars[i],
-        dates,
-        units,
-        uShort,
-        palette,
-        compact: true,
-      });
-      cy += rowH;
+    // 5. All active (>0) runners — adaptive 1-col or 2-col layout
+    const footerY = H - 108;
+    const availH = Math.max(120, footerY - cy - 16);
+    drawAdaptiveCrewList(ctx, {
+      runners: activeRunners,
+      avatars: activeAvatars,
+      x: padX,
+      y: cy,
+      w: cw,
+      availH,
+      dates,
+      units,
+      uShort,
+      palette,
+      framed: false,
+      maxSingleCol: 8,
+      maxRowH: 82,
+      emptyText: participantCount > 0 ? 'No miles logged yet — first run shows up here!' : 'Waiting for the first 7×7 runners to join!',
     });
-
-    if (members.length > topCount && cy + 28 < H - 126) {
-      ctx.textAlign = 'center';
-      ctx.fillStyle = palette.ink3;
-      ctx.font = `600 19px ${TEXT_FONT}`;
-      ctx.fillText(`+ ${members.length - topCount} more crew ${members.length - topCount === 1 ? 'runner' : 'runners'} on the board`, cx, cy + 8);
-    }
 
     drawFooter(ctx, {
       x: padX + 20,
-      y: H - 114,
+      y: footerY,
       w: cw - 40,
       palette,
       leftLabel: `Track live · ${siteHostLabel(clubName)}`,
@@ -1436,6 +1428,7 @@ export async function renderCrew7x7Card(canvas, opts) {
   if (isSticker) {
     const padX = 92;
     const cw = W - padX * 2;
+    const manyRunners = activeRunners.length >= 5;
 
     ctx.save();
     let cy = 112;
@@ -1450,8 +1443,9 @@ export async function renderCrew7x7Card(canvas, opts) {
       theme: effectiveTheme,
     });
 
+    const gmSize = manyRunners ? 138 : 168;
     ctx.fillStyle = palette.ink;
-    ctx.font = `900 172px ${DISPLAY_FONT}`;
+    ctx.font = `900 ${gmSize}px ${DISPLAY_FONT}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     const gmStr = num(convertMiles(groupMilesRaw, units), 1);
@@ -1459,44 +1453,45 @@ export async function renderCrew7x7Card(canvas, opts) {
     const gmW = ctx.measureText(gmStr).width;
 
     ctx.fillStyle = palette.accent;
-    ctx.font = `800 54px ${DISPLAY_FONT}`;
-    ctx.fillText(`/ ${num(Math.round(convertMiles(groupGoalRaw, units)))} ${uShort.toUpperCase()}`, padX + gmW + 16, cy + 78);
-    cy += 168;
+    ctx.font = `800 ${manyRunners ? 46 : 54}px ${DISPLAY_FONT}`;
+    ctx.fillText(
+      `/ ${num(Math.round(convertMiles(groupGoalRaw, units)))} ${uShort.toUpperCase()}`,
+      padX + gmW + 14,
+      cy + (manyRunners ? 60 : 76)
+    );
+    cy += manyRunners ? 132 : 162;
 
-    drawProgressBar(ctx, padX, cy, cw, 20, groupPct, palette, 7);
-    cy += 38;
+    drawProgressBar(ctx, padX, cy, cw, 18, groupPct, palette, 7);
+    cy += 32;
 
     ctx.fillStyle = palette.ink2;
     const crewSubLine = `${participantCount} RUNNERS  ·  ${isLive ? `${todayDoneCount}/${participantCount} DONE TODAY` : `${totalCheckins}/${totalPossible} DAYS HIT`}  ·  ${groupPct}%`;
-    fitFontSize(ctx, crewSubLine, 700, 24, 18, TEXT_FONT, cw);
+    fitFontSize(ctx, crewSubLine, 700, 23, 17, TEXT_FONT, cw);
     ctx.fillText(crewSubLine, padX, cy);
-    cy += 48;
+    cy += manyRunners ? 36 : 44;
 
-    // Top 3 mini rows
-    const stickerRowH = 80;
-    const stickerRowGap = 11;
-    topRunners.forEach((m, i) => {
-      fillRoundRect(ctx, padX, cy, cw, stickerRowH, 14, palette.surface, palette.border, 2);
-      drawCrewRowContent(ctx, {
-        x: padX,
-        y: cy,
-        w: cw,
-        h: stickerRowH,
-        rank: i + 1,
-        member: m,
-        avatarImg: topAvatars[i],
-        dates,
-        units,
-        uShort,
-        palette,
-        compact: true,
-      });
-      cy += stickerRowH + stickerRowGap;
+    const footerY = H - 160;
+    const availH = Math.max(120, footerY - cy - 16);
+    drawAdaptiveCrewList(ctx, {
+      runners: activeRunners,
+      avatars: activeAvatars,
+      x: padX,
+      y: cy,
+      w: cw,
+      availH,
+      dates,
+      units,
+      uShort,
+      palette,
+      framed: true,
+      maxSingleCol: 6,
+      maxRowH: 80,
+      emptyText: participantCount > 0 ? 'No miles logged yet — first run shows up here!' : 'Waiting for the first 7×7 runners to join!',
     });
 
     drawFooter(ctx, {
       x: padX,
-      y: H - 160,
+      y: footerY,
       w: cw,
       palette,
       leftLabel: siteHostLabel(clubName),
@@ -1671,53 +1666,45 @@ export async function renderCrew7x7Card(canvas, opts) {
 
   y += barBoxH + (isStory ? 28 : isTyvekFeed ? 16 : 20);
 
-  // 5. Leaderboard Top Runners
+  // 5. Leaderboard — show ALL active (>0) runners
   ctx.save();
   ctx.fillStyle = palette.ink2;
   ctx.font = `700 20px ${TEXT_FONT}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillText('CREW LEADERBOARD', padX, y);
+  ctx.fillText(
+    activeRunners.length ? `CREW LEADERBOARD · ${activeRunners.length} ACTIVE` : 'CREW LEADERBOARD',
+    padX,
+    y
+  );
   ctx.restore();
   y += 30;
 
-  const rowH = isStory ? 96 : isTyvekFeed ? 78 : 84;
-  const rowGap = isStory ? 12 : isTyvekFeed ? 8 : 10;
+  const footerY = isStory ? H - 255 : isTyvekFeed ? H - 150 : H - 96;
+  const showSuperlatives = isStory && groupMilesRaw > 0 && Boolean(distLeader) && activeRunners.length <= 6;
+  const superlativesReserve = showSuperlatives ? 134 : 0;
+  const listAvailH = Math.max(120, footerY - y - 18 - superlativesReserve);
 
-  if (!topRunners.length) {
-    fillRoundRect(ctx, padX, y, cw, 110, 16, palette.surface, palette.border, 2);
-    ctx.save();
-    ctx.fillStyle = palette.ink2;
-    ctx.font = `600 26px ${TEXT_FONT}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('Waiting for the first 7×7 runners to join!', padX + cw / 2, y + 55);
-    ctx.restore();
-    y += 126;
-  } else {
-    topRunners.forEach((m, i) => {
-      fillRoundRect(ctx, padX, y, cw, rowH, 16, palette.surface, palette.border, 2);
-      drawCrewRowContent(ctx, {
-        x: padX,
-        y,
-        w: cw,
-        h: rowH,
-        rank: i + 1,
-        member: m,
-        avatarImg: topAvatars[i],
-        dates,
-        units,
-        uShort,
-        palette,
-        compact: !isStory,
-      });
-      y += rowH + rowGap;
-    });
-  }
+  const listEndY = drawAdaptiveCrewList(ctx, {
+    runners: activeRunners,
+    avatars: activeAvatars,
+    x: padX,
+    y,
+    w: cw,
+    availH: listAvailH,
+    dates,
+    units,
+    uShort,
+    palette,
+    framed: true,
+    maxSingleCol: isStory ? 9 : 7,
+    maxRowH: isStory ? 94 : isTyvekFeed ? 78 : 84,
+    emptyText: participantCount > 0 ? 'No miles logged yet — first run shows up here!' : 'Waiting for the first 7×7 runners to join!',
+  });
 
-  // 6. Week Highlights / Superlatives (Story format has room for a crisp 3-pill highlight row)
-  if (isStory && groupMilesRaw > 0 && distLeader) {
-    y += 10;
+  // 6. Week Highlights / Superlatives (Story format when room permits)
+  if (showSuperlatives) {
+    const sy = listEndY + 14;
     const pills = [
       {
         k: 'DISTANCE LEADER',
@@ -1737,41 +1724,32 @@ export async function renderCrew7x7Card(canvas, opts) {
     ];
     const pGap = 16;
     const pW = Math.floor((cw - pGap * 2) / 3);
-    const pH = 112;
-    if (y + pH < H - 270) {
+    const pH = 110;
+    if (sy + pH <= footerY - 14) {
       pills.forEach((p, i) => {
         const px = padX + i * (pW + pGap);
-        fillRoundRect(ctx, px, y, pW, pH, 16, palette.surfaceAlt, palette.border, 2);
+        fillRoundRect(ctx, px, sy, pW, pH, 16, palette.surfaceAlt, palette.border, 2);
         ctx.save();
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
         ctx.fillStyle = palette.ink3;
         ctx.font = `700 16px ${TEXT_FONT}`;
-        ctx.fillText(p.k, px + 20, y + 14);
+        ctx.fillText(p.k, px + 20, sy + 14);
 
         ctx.fillStyle = palette.accent;
         const valText = p.v.toUpperCase();
         fitFontSize(ctx, valText, 900, 40, 24, DISPLAY_FONT, pW - 36);
-        ctx.fillText(valText, px + 20, y + 36);
+        ctx.fillText(valText, px + 20, sy + 36);
 
         ctx.fillStyle = palette.ink2;
         ctx.font = `600 18px ${TEXT_FONT}`;
-        ctx.fillText(truncateText(ctx, p.who, pW - 36), px + 20, y + 80);
+        ctx.fillText(truncateText(ctx, p.who, pW - 36), px + 20, sy + 78);
         ctx.restore();
       });
     }
-  } else if (members.length > topCount && y + 32 < (isTyvekFeed ? H - 155 : H - 102)) {
-    ctx.save();
-    ctx.fillStyle = palette.ink2;
-    ctx.font = `600 20px ${TEXT_FONT}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'top';
-    ctx.fillText(`+ ${members.length - topCount} more crew ${members.length - topCount === 1 ? 'runner' : 'runners'} on the board`, padX + cw / 2, y + 2);
-    ctx.restore();
   }
 
   // 7. Footer (clear of Tyvek corner pin-holes)
-  const footerY = isStory ? H - 255 : isTyvekFeed ? H - 150 : H - 96;
   drawFooter(ctx, {
     x: padX,
     y: footerY,
@@ -1782,20 +1760,219 @@ export async function renderCrew7x7Card(canvas, opts) {
   });
 }
 
-function drawCrewRowContent(ctx, { x, y, w, h, rank, member, avatarImg, dates, units, uShort, palette, compact }) {
+function drawAdaptiveCrewList(ctx, opts) {
+  const {
+    runners,
+    avatars,
+    x,
+    y,
+    w,
+    availH,
+    dates,
+    units,
+    uShort,
+    palette,
+    framed = true,
+    maxSingleCol = 7,
+    maxRowH = 84,
+    emptyText = 'No miles logged yet.',
+  } = opts;
+
+  const n = runners.length;
+  if (!n) {
+    if (framed) {
+      fillRoundRect(ctx, x, y, w, 108, 16, palette.surface, palette.border, 2);
+    }
+    ctx.save();
+    ctx.fillStyle = palette.ink2;
+    ctx.font = `600 25px ${TEXT_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(emptyText, x + w / 2, y + 54);
+    ctx.restore();
+    return y + 108;
+  }
+
+  // Use 2-column grid when many active runners would make single-column rows too short (<54px)
+  const singleGap = framed ? (n >= 7 ? 7 : 10) : 0;
+  const singleRowH = Math.floor((availH - singleGap * Math.max(0, n - 1)) / n);
+  const useTwoCol = n > maxSingleCol || singleRowH < 54;
+
+  if (!useTwoCol) {
+    const rowH = Math.min(maxRowH, Math.max(54, singleRowH));
+    let cy = y;
+    runners.forEach((m, i) => {
+      if (framed) {
+        fillRoundRect(ctx, x, cy, w, rowH, rowH < 68 ? 12 : 16, palette.surface, palette.border, 2);
+      } else if (i > 0) {
+        ctx.save();
+        ctx.strokeStyle = palette.border;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x + 12, cy);
+        ctx.lineTo(x + w - 12, cy);
+        ctx.stroke();
+        ctx.restore();
+      }
+      drawCrewRowContent(ctx, {
+        x,
+        y: cy,
+        w,
+        h: rowH,
+        rank: i + 1,
+        member: m,
+        avatarImg: avatars[i],
+        dates,
+        units,
+        uShort,
+        palette,
+        compact: rowH < 88,
+      });
+      cy += rowH + singleGap;
+    });
+    return cy - singleGap;
+  }
+
+  // 2-column compact leaderboard grid (supports 8–24+ active participants cleanly!)
+  const rows = Math.ceil(n / 2);
+  const colGap = 16;
+  const colW = Math.floor((w - colGap) / 2);
+  const rowGap = framed ? (rows >= 8 ? 6 : 9) : 2;
+  const rowH = Math.min(76, Math.max(44, Math.floor((availH - rowGap * Math.max(0, rows - 1)) / rows)));
+
+  runners.forEach((m, i) => {
+    const col = i % 2;
+    const row = Math.floor(i / 2);
+    const rx = x + col * (colW + colGap);
+    const ry = y + row * (rowH + rowGap);
+
+    if (framed) {
+      fillRoundRect(ctx, rx, ry, colW, rowH, 12, palette.surface, palette.border, 1.5);
+    } else if (row > 0) {
+      ctx.save();
+      ctx.strokeStyle = palette.border;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(rx + 6, ry);
+      ctx.lineTo(rx + colW - 6, ry);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    drawCrewTwoColCell(ctx, {
+      x: rx,
+      y: ry,
+      w: colW,
+      h: rowH,
+      rank: i + 1,
+      member: m,
+      avatarImg: avatars[i],
+      dates,
+      units,
+      uShort,
+      palette,
+    });
+  });
+
+  return y + rows * rowH + Math.max(0, rows - 1) * rowGap;
+}
+
+function drawCrewTwoColCell(ctx, { x, y, w, h, rank, member, avatarImg, dates, units, uShort, palette }) {
   const cy = y + h / 2;
   const rankColors = { 1: palette.ochre, 2: palette.ink, 3: '#C88557' };
+  const ultraTight = h < 54;
 
   ctx.save();
   // Rank
   ctx.fillStyle = rankColors[rank] || palette.ink3;
-  ctx.font = `900 ${compact ? 42 : 48}px ${DISPLAY_FONT}`;
+  ctx.font = `900 ${ultraTight ? 28 : 34}px ${DISPLAY_FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(rank), x + 22, cy + 1);
+
+  // Avatar
+  const avR = ultraTight ? 15 : 19;
+  drawAvatar(ctx, avatarImg, member.name || member.handle, x + 54, cy, avR, palette);
+
+  // Right-aligned mileage + X/7
+  const totalDisp = convertMiles(member.totalMiles || 0, units).toFixed(1);
+  const daysHit = Number(member.daysCompleted) || 0;
+  const rx = x + w - 12;
+
+  const pillW = 46;
+  const pillH = ultraTight ? 24 : 26;
+  const pillX = rx - pillW;
+  fillRoundRect(
+    ctx,
+    pillX,
+    cy - pillH / 2,
+    pillW,
+    pillH,
+    999,
+    daysHit === 7 ? palette.ochre : palette.accentBg,
+    daysHit === 7 ? palette.ochre : palette.border,
+    1.2
+  );
+  ctx.fillStyle = daysHit === 7 ? '#0E1814' : palette.accent;
+  ctx.font = `800 ${ultraTight ? 13 : 15}px ${TEXT_FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`${daysHit}/7`, pillX + pillW / 2, cy + 1);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = palette.ink;
+  ctx.font = `900 ${ultraTight ? 28 : 34}px ${DISPLAY_FONT}`;
+  const miText = `${totalDisp} ${uShort.toUpperCase()}`;
+  ctx.fillText(miText, pillX - 10, cy + 1);
+  const miW = ctx.measureText(miText).width;
+
+  // Name (+ mini 7-day dots when h >= 58)
+  const nx = x + 54 + avR + 12;
+  const maxNameW = Math.max(70, pillX - 10 - miW - 10 - nx);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = palette.ink;
+  ctx.font = `700 ${ultraTight ? 19 : 21}px ${TEXT_FONT}`;
+  if (h >= 60) {
+    ctx.textBaseline = 'top';
+    ctx.fillText(truncateText(ctx, member.name || member.handle, maxNameW), nx, y + Math.round(h * 0.16));
+    const dotY = y + Math.round(h * 0.72);
+    const dotR = 4.5;
+    const dotStep = 14;
+    dates.forEach((d, idx) => {
+      const c = member.days?.[d.iso];
+      ctx.beginPath();
+      ctx.arc(nx + dotR + idx * dotStep, dotY, dotR, 0, Math.PI * 2);
+      ctx.fillStyle = c?.completed
+        ? palette.accent
+        : (c?.miles || 0) > 0
+          ? palette.ochre
+          : palette.isLight
+            ? 'rgba(23,36,31,0.16)'
+            : 'rgba(231,236,232,0.18)';
+      ctx.fill();
+    });
+  } else {
+    ctx.textBaseline = 'middle';
+    ctx.fillText(truncateText(ctx, member.name || member.handle, maxNameW), nx, cy);
+  }
+  ctx.restore();
+}
+
+function drawCrewRowContent(ctx, { x, y, w, h, rank, member, avatarImg, dates, units, uShort, palette, compact }) {
+  const cy = y + h / 2;
+  const rankColors = { 1: palette.ochre, 2: palette.ink, 3: '#C88557' };
+  const tight = h < 70;
+
+  ctx.save();
+  // Rank
+  ctx.fillStyle = rankColors[rank] || palette.ink3;
+  ctx.font = `900 ${tight ? 36 : compact ? 42 : 48}px ${DISPLAY_FONT}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(String(rank), x + 36, cy + 2);
 
   // Avatar
-  const r = compact ? 24 : 28;
+  const r = tight ? 20 : compact ? 24 : 28;
   drawAvatar(ctx, avatarImg, member.name || member.handle, x + 92, cy, r, palette);
 
   // Runner Name + mini 7-day dots
@@ -1804,15 +1981,19 @@ function drawCrewRowContent(ctx, { x, y, w, h, rank, member, avatarImg, dates, u
   const maxNameW = Math.max(120, w - 136 - rightColW - 18);
 
   ctx.fillStyle = palette.ink;
-  ctx.font = `700 ${compact ? 25 : 27}px ${TEXT_FONT}`;
+  ctx.font = `700 ${tight ? 22 : compact ? 25 : 27}px ${TEXT_FONT}`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillText(truncateText(ctx, member.name || member.handle, maxNameW), nx, y + (compact ? 14 : 17));
+  ctx.fillText(
+    truncateText(ctx, member.name || member.handle, maxNameW),
+    nx,
+    y + (tight ? Math.round(h * 0.14) : compact ? 14 : 17)
+  );
 
   // 7 mini day status dots underneath the name
-  const dotY = y + (compact ? 58 : 64);
-  const dotR = 7;
-  const dotStep = 22;
+  const dotY = y + (tight ? Math.round(h * 0.74) : compact ? 58 : 64);
+  const dotR = tight ? 5.5 : 7;
+  const dotStep = tight ? 18 : 22;
   dates.forEach((d, idx) => {
     const c = member.days?.[d.iso];
     const dcx = nx + dotR + idx * dotStep;
@@ -1834,8 +2015,8 @@ function drawCrewRowContent(ctx, { x, y, w, h, rank, member, avatarImg, dates, u
   const rx = x + w - 24;
 
   // Days pill
-  const pillW = 66;
-  const pillH = 34;
+  const pillW = tight ? 58 : 66;
+  const pillH = tight ? 28 : 34;
   const pillX = rx - pillW;
   const pillY = cy - pillH / 2;
   fillRoundRect(
@@ -1850,7 +2031,7 @@ function drawCrewRowContent(ctx, { x, y, w, h, rank, member, avatarImg, dates, u
     1.5
   );
   ctx.fillStyle = daysHit === 7 ? '#0E1814' : palette.accent;
-  ctx.font = `800 19px ${TEXT_FONT}`;
+  ctx.font = `800 ${tight ? 16 : 19}px ${TEXT_FONT}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(`${daysHit}/7`, pillX + pillW / 2, cy + 1);
@@ -1859,8 +2040,8 @@ function drawCrewRowContent(ctx, { x, y, w, h, rank, member, avatarImg, dates, u
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = palette.ink;
-  ctx.font = `900 ${compact ? 42 : 48}px ${DISPLAY_FONT}`;
-  ctx.fillText(`${totalDisp} ${uShort.toUpperCase()}`, pillX - 18, cy + 2);
+  ctx.font = `900 ${tight ? 36 : compact ? 42 : 48}px ${DISPLAY_FONT}`;
+  ctx.fillText(`${totalDisp} ${uShort.toUpperCase()}`, pillX - 16, cy + 2);
 
   ctx.restore();
 }
