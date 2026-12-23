@@ -19,6 +19,7 @@ import {
   BAND_COLORS,
   compressImageToWebP,
   esc,
+  isoLocal,
   parseGpxOrTcx,
   showToast,
   slugifyHandle,
@@ -251,7 +252,7 @@ export function openJoinModal({ config, user, challengeMode = false, onCreated }
 export function openChallengeLogModal({ units, adminMode = false, members = [], onLogged }) {
   const root = document.getElementById('modal-root');
   const isMetric = units === 'metric';
-  const today = new Date().toISOString().slice(0, 10);
+  const today = isoLocal(new Date());
   const defaultDate =
     today >= '2026-12-21' && today <= '2026-12-27' ? today : '2026-12-21';
 
