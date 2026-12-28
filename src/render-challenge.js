@@ -14,6 +14,7 @@ import {
 } from './utils.js';
 import { openShare7x7Modal } from './share-7x7-modal.js';
 import { openCompletion7x7Modal } from './share-7x7-recap-modal.js';
+import { openWrapped7x7Modal } from './wrapped-7x7.js';
 import {
   renderCrewCheersFeedHTML,
   renderReactionStripHTML,
@@ -158,7 +159,8 @@ export function renderChallengeView(root, ctx) {
                     <button type="button" class="btn btn-primary" id="chal-log-btn">+ Log Run / Walk</button>
                   `
               }
-              <button type="button" class="btn btn-gold" id="chal-recap-card-btn">★ 7×7 Finisher Cards</button>
+              <button type="button" class="btn btn-wrapped" id="chal-wrapped-btn">▶ 7×7 Wrapped</button>
+              <button type="button" class="btn btn-gold" id="chal-recap-card-btn">★ Finisher Cards</button>
               <button type="button" class="btn" id="chal-share-card-btn">Share IG Card</button>
               <button type="button" class="btn btn-quiet" id="chal-copy-btn">Copy Invite Link</button>
               ${
@@ -526,6 +528,18 @@ export function renderChallengeView(root, ctx) {
     });
   }
 
+  function openWrapped({ initialMemberHandle } = {}) {
+    openWrapped7x7Modal({
+      members,
+      myEntry,
+      initialMemberHandle: initialMemberHandle || (myEntry ? myEntry.handle : null),
+      dates: CHALLENGE_DATES,
+      dailyTargetMiles: DAILY_TARGET_MILES,
+      units,
+      clubName: config.clubName || 'SLUUP Run Club',
+    });
+  }
+
   renderMatrixBody();
 
   reactionController = wireReactionInteractions(root, {
@@ -559,6 +573,7 @@ export function renderChallengeView(root, ctx) {
   root.querySelector('#chal-strava-btn')?.addEventListener('click', onConnectStrava);
   root.querySelector('#chal-sync-btn')?.addEventListener('click', onSyncNow);
   root.querySelector('#chal-log-btn')?.addEventListener('click', onOpenLogModal);
+  root.querySelector('#chal-wrapped-btn')?.addEventListener('click', () => openWrapped());
   root.querySelector('#chal-recap-card-btn')?.addEventListener('click', () => openRecap());
   root.querySelector('#chal-share-card-btn')?.addEventListener('click', () => openShare());
   root.querySelector('#chal-copy-btn')?.addEventListener('click', onCopyLink);
@@ -566,10 +581,14 @@ export function renderChallengeView(root, ctx) {
   root.querySelector('#chal-admin-avatars-btn')?.addEventListener('click', onAdminRefreshAvatars);
   root.querySelector('#chal-leave-btn')?.addEventListener('click', onLeaveChallenge);
 
-  // Auto-open personalized Finisher Card when opened via /7x7?recap=<handle>
+  // Auto-open 7×7 Wrapped (?wrapped=<handle|all>) or Finisher Card (?recap=<handle>)
   try {
-    const recapParam = new URLSearchParams(window.location.search).get('recap');
-    if (recapParam && members.length > 0) {
+    const params = new URLSearchParams(window.location.search);
+    const wrappedParam = params.get('wrapped');
+    const recapParam = params.get('recap');
+    if (wrappedParam && members.length > 0) {
+      openWrapped({ initialMemberHandle: wrappedParam });
+    } else if (recapParam && members.length > 0) {
       openRecap({ initialMemberHandle: recapParam, celebrate: true });
     }
   } catch {
