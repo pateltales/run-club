@@ -13,6 +13,7 @@ import {
   viewOnStravaHTML,
 } from './utils.js';
 import { openShare7x7Modal } from './share-7x7-modal.js';
+import { openCompletion7x7Modal } from './share-7x7-recap-modal.js';
 import {
   renderCrewCheersFeedHTML,
   renderReactionStripHTML,
@@ -157,6 +158,7 @@ export function renderChallengeView(root, ctx) {
                     <button type="button" class="btn btn-primary" id="chal-log-btn">+ Log Run / Walk</button>
                   `
               }
+              <button type="button" class="btn btn-gold" id="chal-recap-card-btn">★ 7×7 Finisher Cards</button>
               <button type="button" class="btn" id="chal-share-card-btn">Share IG Card</button>
               <button type="button" class="btn btn-quiet" id="chal-copy-btn">Copy Invite Link</button>
               ${
@@ -438,9 +440,12 @@ export function renderChallengeView(root, ctx) {
                   <span>@${esc(m.handle)}${isMe ? ' · You' : ''}${m.stravaConnected ? ' · <em class="strava-dot">Strava</em>' : ''}</span>
                 </div>
               </a>
-              <button type="button" class="row-share-btn" data-share-handle="${esc(m.handle)}" title="Share ${esc(m.name || m.handle)}'s 7×7 card" aria-label="Share ${esc(m.name || m.handle)}'s 7×7 Instagram card">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
-              </button>
+              <div class="row-actions-group">
+                <button type="button" class="row-recap-btn" data-recap-handle="${esc(m.handle)}" title="Open ${esc(m.name || m.handle)}'s 7×7 Finisher Card" aria-label="Open ${esc(m.name || m.handle)}'s 7×7 Finisher Card">★</button>
+                <button type="button" class="row-share-btn" data-share-handle="${esc(m.handle)}" title="Share ${esc(m.name || m.handle)}'s 7×7 daily check-in" aria-label="Share ${esc(m.name || m.handle)}'s 7×7 daily check-in">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
+                </button>
+              </div>
             </div>
             <div style="margin-top:.38rem">${reactStrip}</div>
           </td>
@@ -480,6 +485,12 @@ export function renderChallengeView(root, ctx) {
       });
     });
 
+    tbody.querySelectorAll('[data-recap-handle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        openRecap({ initialMemberHandle: btn.dataset.recapHandle });
+      });
+    });
+
     tbody.querySelectorAll('[data-share-handle]').forEach((btn) => {
       btn.addEventListener('click', () => {
         openShare({ initialCard: 'personal', initialMemberHandle: btn.dataset.shareHandle });
@@ -499,6 +510,19 @@ export function renderChallengeView(root, ctx) {
       totalTargetMiles: TOTAL_TARGET_MILES,
       units,
       clubName: config.clubName || 'SLUUP Run Club',
+    });
+  }
+
+  function openRecap({ initialMemberHandle, celebrate = false } = {}) {
+    openCompletion7x7Modal({
+      members,
+      myEntry,
+      initialMemberHandle: initialMemberHandle || (myEntry ? myEntry.handle : null),
+      dates: CHALLENGE_DATES,
+      dailyTargetMiles: DAILY_TARGET_MILES,
+      units,
+      clubName: config.clubName || 'SLUUP Run Club',
+      celebrate,
     });
   }
 
@@ -535,9 +559,20 @@ export function renderChallengeView(root, ctx) {
   root.querySelector('#chal-strava-btn')?.addEventListener('click', onConnectStrava);
   root.querySelector('#chal-sync-btn')?.addEventListener('click', onSyncNow);
   root.querySelector('#chal-log-btn')?.addEventListener('click', onOpenLogModal);
+  root.querySelector('#chal-recap-card-btn')?.addEventListener('click', () => openRecap());
   root.querySelector('#chal-share-card-btn')?.addEventListener('click', () => openShare());
   root.querySelector('#chal-copy-btn')?.addEventListener('click', onCopyLink);
   root.querySelector('#chal-admin-log-btn')?.addEventListener('click', onAdminLogForRunner);
   root.querySelector('#chal-admin-avatars-btn')?.addEventListener('click', onAdminRefreshAvatars);
   root.querySelector('#chal-leave-btn')?.addEventListener('click', onLeaveChallenge);
+
+  // Auto-open personalized Finisher Card when opened via /7x7?recap=<handle>
+  try {
+    const recapParam = new URLSearchParams(window.location.search).get('recap');
+    if (recapParam && members.length > 0) {
+      openRecap({ initialMemberHandle: recapParam, celebrate: true });
+    }
+  } catch {
+    // ignore URL errors
+  }
 }
